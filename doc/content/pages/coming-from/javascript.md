@@ -8,7 +8,7 @@ layout: mapping
 
 The two languages look alike, so the differences are easy to miss. Braces,
 `for`, `while`, `function`, closures, `class`, `try`/`catch`, `?.`, `??`, string
-interpolation and `async`/`await` have the same meaning. The differences are
+interpolation have the same meaning. The differences are
 inside common expressions: there is no `undefined`, integers and floats are
 separate types, and reading a key that is not there is an error.
 
@@ -79,7 +79,7 @@ separate types, and reading a key that is not there is an error.
 | `switch` | [`if (a) ... else if (b) ...`](page:language/control-flow#if-else); `switch` is deprecated and off by default, see [control flow](page:language/control-flow) |
 | `try / catch / finally` | `try { } catch (e) { }`; no exception classes, and no `finally` | page:language/errors#throw-and-catch |
 | `throw new Error(m)` | `throw m`; any value can be thrown, and `catch` takes them all | page:language/errors#throw-and-catch |
-| `async` and `await` | the same words; see [async and await](page:language/async) |
+| `async` and `await` | Use a thread with a dispatcher or subscribe to a stream. | page:language/generators#choosing-a-workflow-in-dagor |
 | `function* g()` with `yield` | any function that contains `yield` |
 | `f(...args)` | `f.acall([this, a, b])` | sym:types.Function.acall |
 | `f.call(o, x)`, `f.apply(o, args)` | `f.call(o, x)`, `f.acall([o, x])` | sym:types.Function.call |
@@ -141,8 +141,7 @@ separate types, and reading a key that is not there is an error.
 ## What is not there
 
 - `undefined`, `NaN`, `Infinity`, `finally`, `new`, labelled statements
-- prototypes, `Symbol`, `Proxy`, `Map`, `Set`, `JSON`, `Promise` (the runtime has
-  [Future](sym:async.Future) instead)
+- prototypes, `Symbol`, `Proxy`, `Map`, `Set`, `JSON`, `Promise`
 - spread in a call, a rest element in destructuring, tagged templates, a regular
   expression literal
 - truthiness for an empty string or container

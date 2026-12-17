@@ -121,7 +121,6 @@ public:
   void registerDateTimeLib();
   void registerDebugLib();
   void registerModulesLib();
-  void registerAsyncLib();
 
   template <typename F>
   void forEachNativeModule(const F &cb); // 'cb' called as cb(const char *module_name, const Sqrat::Object &module)

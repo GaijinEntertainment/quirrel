@@ -87,7 +87,6 @@ class IndentedTreeRenderer : public Visitor {
         case TO_BNOT: return "~";
         case TO_TYPEOF: return "TYPEOF";
         case TO_RESUME: return "RESUME";
-        case TO_AWAIT: return "AWAIT";
         case TO_CLONE: return "CLONE";
         case TO_DELETE: return "DELETE";
         case TO_NEWSLOT: return "<-";
@@ -189,7 +188,6 @@ public:
             case TO_NEG:
             case TO_TYPEOF:
             case TO_RESUME:
-            case TO_AWAIT:
             case TO_CLONE:
             case TO_PAREN:
             case TO_DELETE:
@@ -533,15 +531,10 @@ public:
                 ++_indent;
                 tr->tryStatement()->visit(this);
                 --_indent;
-                for (auto &c : tr->catches()) {
-                    if (c.type)
-                        writeIndentedFmtString("CatchBlock type = '%s' exceptionId = '%s'\n", c.type->name(), c.exception->name());
-                    else
-                        writeIndentedFmtString("CatchBlock exceptionId = '%s'\n", c.exception->name());
-                    ++_indent;
-                    c.body->visit(this);
-                    --_indent;
-                }
+                writeIndentedFmtString("CatchBlock exceptionId = '%s'\n", tr->exceptionId()->name());
+                ++_indent;
+                tr->catchStatement()->visit(this);
+                --_indent;
                 --_indent;
                 break;
             }

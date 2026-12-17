@@ -1,5 +1,5 @@
 // Coverage: bytecode opcodes that were never dispatched by the existing suite.
-// Targets _OP_COMPARITH, _OP_INC, _OP_SETI, _OP_SETK, _OP_JCMPF and their
+// Targets _OP_COMPARITH, _OP_INC, _OP_SETI, _OP_SETK, _OP_JCMPK and their
 // already-covered siblings, so the interpreter dispatch for each is exercised.
 
 // _OP_COMPARITH: compound assignment via a *computed* (non-literal) key
@@ -10,10 +10,10 @@ arr[k] *= 2         // COMPARITH (*)
 arr[k] -= 4         // COMPARITH (-)
 println(arr[1])     // ((2+10)*2)-4 = 20
 
-// _OP_COMPARITH_K: compound assignment via a literal field key
+// compound assignment via a literal field key: GET_LITERAL, the op, SET_LITERAL
 local t = { count = 0 }
-t.count += 5        // COMPARITH_K
-t.count *= 3        // COMPARITH_K
+t.count += 5        // ADDI
+t.count *= 3        // MUL
 println(t.count)    // 15
 
 // _OP_INC (prefix ++/-- on an access expr) and _OP_PINC (postfix on access)
@@ -24,16 +24,16 @@ println(pre)            // 1
 println(post)           // 1
 println(box[0])         // 2
 
-++t.count               // INC on field
-t.count--               // PINC on field
+++t.count               // GET_LITERAL, ADDI, SET_LITERAL
+t.count--               // the same: the old value is not used
 println(t.count)        // 15
 
-// _OP_INCL / _OP_PINCL: local inc/dec
+// local inc/dec: ADDI, and a MOVE before it when the old value is used
 local n = 5
-n++                     // PINCL
-++n                     // INCL
-n--                     // PINCL
---n                     // INCL
+n++                     // ADDI
+++n                     // ADDI
+n--                     // ADDI
+--n                     // ADDI
 println(n)              // 5
 
 // _OP_SETI: indexed store with int-literal key where value is preloaded
@@ -48,7 +48,8 @@ local tb = { dyn = 0 }
 tb["dyn"] = v           // SETK
 println(tb.dyn)         // 99
 
-// _OP_JCMPF: float local compared against a float constant inside a branch.
+// A float local compared against a float constant inside a branch: _OP_JCMPK
+// for < > <= >=, _OP_EQ and _OP_NE with the constant for == and !=.
 // Each comparison operator is tested with three cases: operand greater than,
 // equal to, and less than the constant 2.5 (i.e. 3.5, 2.5, 1.5).
 function cmpGT(x) { if (x >  2.5) return 1; return 0 }

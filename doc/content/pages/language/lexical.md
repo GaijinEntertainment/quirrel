@@ -39,9 +39,6 @@ Two entries in this list are special:
   identifier: `#forbid-clone-operator` lets you declare
   `function clone(x) { ... }`.
 
-`async` and `await` mark an asynchronous function and wait for a value in
-it. See [async and await](page:language/async).
-
 ## Numbers
 
 An integer is decimal (`30`) or hexadecimal (`0x1E`, up to 16 hex digits).

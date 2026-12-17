@@ -1,4 +1,4 @@
-add_executable(sq sq.cpp sq_test_natives.cpp)
+add_executable(sq sq.cpp sq_test_natives.cpp sq_test_sqrat.cpp)
 
 target_link_libraries(sq squirrel sqstdlib sqmodules quirrel-compiler)
 target_include_directories(sq PRIVATE

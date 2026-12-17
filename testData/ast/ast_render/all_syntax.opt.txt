@@ -2005,50 +2005,6 @@ local_str3"
 |       `-Arguments
 |           Argument #1
 |             LiteralExpr LK_INT 718
-|-VarDecl 'let', name = 'ApiError', type = 'any'
-|   Initializer
-|     ClassExpr
-|     |-Key: <anonymous>
-|     `-Members
-|-VarDecl 'let', name = 'NetError', type = 'any'
-|   Initializer
-|     ClassExpr
-|     |-Key: <anonymous>
-|     `-Members
-|-TryStatement
-| |-TryBlock
-| |   Block isRoot = 0, isBody = 0
-| |     ThrowStatement
-| |       CallExpr
-| |         Callee
-| |           Id 'ApiError'
-| |-CatchBlock type = 'ApiError' exceptionId = 'e'
-| |   Block isRoot = 0, isBody = 0
-| |     ExprStatement
-| |       CallExpr
-| |       |-Callee
-| |       |   Id 'println'
-| |       `-Arguments
-| |           Argument #1
-| |             LiteralExpr LK_STRING "api"
-| |-CatchBlock type = 'NetError' exceptionId = 'e'
-| |   Block isRoot = 0, isBody = 0
-| |     ExprStatement
-| |       CallExpr
-| |       |-Callee
-| |       |   Id 'println'
-| |       `-Arguments
-| |           Argument #1
-| |             LiteralExpr LK_STRING "net"
-| `-CatchBlock exceptionId = 'e'
-|     Block isRoot = 0, isBody = 0
-|       ExprStatement
-|         CallExpr
-|         |-Callee
-|         |   Id 'println'
-|         `-Arguments
-|             Argument #1
-|               LiteralExpr LK_STRING "other"
 |-VarDecl 'local', name = 'w', type = 'any'
 |   Initializer
 |     CallExpr
@@ -2159,7 +2115,7 @@ local_str3"
 |         Id 'A'
 |-VarDecl 'let', name = '$ch3', type = 'any'
 |   Initializer
-|     FunctionExpr name = '(all_syntax.nut:428)', pure = 0, nodiscard = 0, resultType = 'any'
+|     FunctionExpr name = '(all_syntax.nut:412)', pure = 0, nodiscard = 0, resultType = 'any'
 |     |-Parameters count = 0
 |     `-Body
 |         Block isRoot = 0, isBody = 1

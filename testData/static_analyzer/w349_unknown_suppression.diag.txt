@@ -1,0 +1,89 @@
+WARNING: w349 (unknown-suppression) '-file:no-such-diagnostic' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:1:2
+
+//-file:no-such-diagnostic
+  ^-----------------------
+//-file:declared-never-used
+
+
+WARNING: w349 (unknown-suppression) '-dlog-warn' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:5:15
+
+function f(x, mod) {
+  let y = x // -dlog-warn
+               ^---------
+  let z = x // warning disable: -w999
+
+
+WARNING: w349 (unknown-suppression) '-w999' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:6:32
+
+  let y = x // -dlog-warn
+  let z = x // warning disable: -w999
+                                ^----
+  let w = x // warning disable: -declared-never-used -param-position
+
+
+WARNING: w349 (unknown-suppression) '-param-position' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:7:53
+
+  let z = x // warning disable: -w999
+  let w = x // warning disable: -declared-never-used -param-position
+                                                     ^--------------
+  let req = mod // -skip-require
+
+
+WARNING: w349 (unknown-suppression) '--iterator-in-lambda' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:11:15
+
+  let n = x - 1 // values below -1 disable the check, see well-known-names
+  let dd = x //--iterator-in-lambda
+               ^-------------------
+  //-------- section-header --------
+
+
+WARNING: w349 (unknown-suppression) '-w270' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:13:19
+
+  //-------- section-header --------
+  let hint = [] // -w270 -h270 -h999
+                   ^----
+  let blk = x /* -w999 */
+
+
+WARNING: w349 (unknown-suppression) '-h999' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:13:31
+
+  //-------- section-header --------
+  let hint = [] // -w270 -h270 -h999
+                               ^----
+  let blk = x /* -w999 */
+
+
+WARNING: w349 (unknown-suppression) '-w999' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:14:17
+
+  let hint = [] // -w270 -h270 -h999
+  let blk = x /* -w999 */
+                 ^----
+  /*
+
+
+WARNING: w349 (unknown-suppression) '-no-such-name' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:16:4
+
+  /*
+    -no-such-name
+    ^------------
+  */
+
+
+WARNING: w349 (unknown-suppression) '-file:no-such-name' names no diagnostic.
+testData/static_analyzer/w349_unknown_suppression.nut:18:31
+
+  */
+  let fs = x // see the header -file:no-such-name
+                               ^-----------------
+  let low = x // -w5 -h99 -w099
+
+

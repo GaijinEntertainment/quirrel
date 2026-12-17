@@ -7,14 +7,6 @@
 #define SHRINK_HASH_INIT 0x811c9dc5
 #define SHRINK_HASH_MUL  0x01193193
 
-static inline uint32_t calc_shrinker_hash(uint32_t * data, int bytes)
-{
-  uint32_t hash = SHRINK_HASH_INIT;
-  for (int i = 0; i < bytes / 4; i++)
-    hash = (hash ^ data[i]) * SHRINK_HASH_MUL;
-  return (hash >> 19) ^ hash;
-}
-
 struct SQDeduplicateShrinker
 {
 private:
@@ -42,6 +34,8 @@ public:
 
   bool shrink(SQObjectPtr & obj)
   {
+    if (obj._flags & SQOBJ_FLAG_IMMUTABLE)
+      return false;
     switch (obj._type)
     {
       case OT_TABLE:
@@ -49,16 +43,21 @@ public:
         obj._flags |= SQOBJ_FLAG_IMMUTABLE;
         bool simpleTypes = true;
         SQTable *t = _table(obj);
-        int itemsCount = t->CountUsed();
+        const SQInteger itemsCount = t->CountUsed();
 
         SQTable::_HashNode *nodes = t->_nodes;
-        int allocatedNodes = t->AllocatedNodes();
+        const SQInteger allocatedNodes = t->AllocatedNodes();
         int cacheIndex = 0;
 
         if (itemsCount <= CACHE_ITEMS_LIMIT)
         {
-          uint32_t hash = calc_shrinker_hash((uint32_t *)nodes, allocatedNodes * sizeof(SQTable::_HashNode));
-          cacheIndex = hash & (CACHE_SIZE - 1);
+          uint64_t hash = SHRINK_HASH_INIT ^ t->_classTypeId;
+          for (SQInteger i = 0; i < allocatedNodes; ++i)
+          {
+            hash = (hash ^ _rawval(nodes[i].key)) * SHRINK_HASH_MUL;
+            hash = (hash ^ _rawval(nodes[i].val) ^ nodes[i].val._type) * SHRINK_HASH_MUL;
+          }
+          cacheIndex = sq_integer_hash32(hash ^ (hash >> 32)) & (CACHE_SIZE - 1);
           if (sq_istable(tableCache[cacheIndex]) && t->IsBinaryEqual(_table(tableCache[cacheIndex])))
           {
             obj = tableCache[cacheIndex];
@@ -72,11 +71,12 @@ public:
 
         visitedTables.push_back(_table(obj));
 
-        for (int i = 0; i < allocatedNodes; i++)
+        for (SQInteger i = 0; i < allocatedNodes; i++)
         {
-          if (!(sq_type(nodes[i].key) & OT_FREE_TABLE_SLOT))
+          if (!nodes[i].key.IsFree())
           {
-            if (!sq_isstring(nodes[i].key) || (!sq_isnull(nodes[i].val) && !sq_isstring(nodes[i].val) && !sq_isinteger(nodes[i].val) && !sq_isfloat(nodes[i].val) && !sq_isbool(nodes[i].val)))
+            if ((!nodes[i].key.IsString() && nodes[i].key.Type() != OT_INTEGER) ||
+                (!sq_isnull(nodes[i].val) && !sq_isstring(nodes[i].val) && !sq_isinteger(nodes[i].val) && !sq_isfloat(nodes[i].val) && !sq_isbool(nodes[i].val)))
               simpleTypes = false;
 
             if (sq_isarray(nodes[i].val) || sq_istable(nodes[i].val))
@@ -101,8 +101,10 @@ public:
 
         if (array->Size() <= CACHE_ITEMS_LIMIT)
         {
-          uint32_t hash = calc_shrinker_hash((uint32_t *)&array->_values[0], array->Size() * sizeof(SQObjectPtr));
-          cacheIndex = hash & (CACHE_SIZE - 1);
+          uint64_t hash = SHRINK_HASH_INIT;
+          for (SQInteger i = 0; i < array->Size(); ++i)
+            hash = (hash ^ _rawval(array->_values[i]) ^ array->_values[i]._type) * SHRINK_HASH_MUL;
+          cacheIndex = sq_integer_hash32(hash ^ (hash >> 32)) & (CACHE_SIZE - 1);
           if (sq_isarray(arrayCache[cacheIndex]) && array->IsBinaryEqual(_array(arrayCache[cacheIndex])))
           {
             obj = arrayCache[cacheIndex];

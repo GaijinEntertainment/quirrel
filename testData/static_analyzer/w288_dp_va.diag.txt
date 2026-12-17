@@ -28,7 +28,7 @@ function foo(_x, _y = 10, _z = 20) {}
 ^------------------------------------
 
 
-WARNING: w288 (param-count) Function 'bar' (2..2147483647 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'bar' (2 or more parameters) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_dp_va.nut:22:0
 
 bar()
@@ -43,7 +43,7 @@ function bar(_x, _y, ...) {}
 ^---------------------------
 
 
-WARNING: w288 (param-count) Function 'bar' (2..2147483647 parameters) is called with the wrong number of arguments (1).
+WARNING: w288 (param-count) Function 'bar' (2 or more parameters) is called with the wrong number of arguments (1).
 testData/static_analyzer/w288_dp_va.nut:23:0
 
 bar()

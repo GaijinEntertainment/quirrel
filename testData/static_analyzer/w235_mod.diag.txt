@@ -1,0 +1,26 @@
+WARNING: w235 (round-to-int) Result of division will be integer.
+testData/static_analyzer/w235_mod.nut:1:10
+
+let div = 5 / 2
+          ^----
+let mod = 5 % 2
+
+
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w235_mod.nut:7:2
+
+  x %= 2
+  x %= zero
+  ^--------
+  return x
+
+
+WARNING: w235 (round-to-int) Result of division will be integer.
+testData/static_analyzer/w235_mod.nut:12:2
+
+  x = 7
+  x /= 2
+  ^-----
+  return x
+
+

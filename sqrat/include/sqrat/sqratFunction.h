@@ -63,7 +63,9 @@ public:
 
     Function(Function&& sf) : vm(sf.vm), env(sf.env), obj(sf.obj)
     {
-      sf.vm = nullptr; // don't try release in moved from state
+      sf.vm = nullptr;
+      sq_resetobject(&sf.env);
+      sq_resetobject(&sf.obj);
     }
 
     Function(const Function&&)=delete;
@@ -127,7 +129,9 @@ public:
         vm = sf.vm;
         env = sf.env;
         obj = sf.obj;
-        sf.vm = nullptr; // don't try release in moved from state
+        sf.vm = nullptr;
+        sq_resetobject(&sf.env);
+        sq_resetobject(&sf.obj);
       }
       return *this;
     }
@@ -195,6 +199,7 @@ public:
 
     template<class R>
     Sqrat::optional<R> EvalDynArgs(HSQOBJECT const* args, size_t args_count) const {
+        static_assert(!var_is_view_v<R>, "nothing holds the result after the call: get an owning type");
         if (!vm)
             return Sqrat::nullopt;
         SQInteger top = sq_gettop(vm);
@@ -220,6 +225,7 @@ public:
 
     template<typename R, typename... Args>
     Sqrat::optional<R> Eval(Args const&... args) const {
+        static_assert(!var_is_view_v<R>, "nothing holds the result after the call: get an owning type");
         if (!vm)
             return Sqrat::nullopt;
 
@@ -287,18 +293,6 @@ private:
     }
 
     void PushArgs() const
-    {
-    }
-
-    template<class Arg, typename... Tail>
-    void PushArgsWithoutRet(Arg const& arg, Tail const&... tail) const
-    {
-      PushVar(vm, arg);
-      PushArgsWithoutRet(tail...);
-    }
-
-    template<class R>
-    void PushArgsWithoutRet(R const&) const
     {
     }
 

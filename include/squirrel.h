@@ -64,8 +64,8 @@ namespace SQCompilation
 #include <stdio.h>
 
 #define SQUIRREL_VERSION_NUMBER_MAJOR 4
-#define SQUIRREL_VERSION_NUMBER_MINOR 53
-#define SQUIRREL_VERSION_NUMBER_PATCH 0
+#define SQUIRREL_VERSION_NUMBER_MINOR 57
+#define SQUIRREL_VERSION_NUMBER_PATCH 4
 
 #define SQ_STRINGIFY_HELPER(x) #x
 #define SQ_STRINGIFY(x) SQ_STRINGIFY_HELPER(x)
@@ -330,7 +330,6 @@ SQUIRREL_API SQInteger sq_gettop(HSQUIRRELVM v);
 SQUIRREL_API void sq_settop(HSQUIRRELVM v,SQInteger newtop);
 SQUIRREL_API SQRESULT sq_reservestack(HSQUIRRELVM v,SQInteger nsize);
 SQUIRREL_API SQInteger sq_cmp(HSQUIRRELVM v);
-SQUIRREL_API bool sq_cmpraw(HSQUIRRELVM v, HSQOBJECT &lhs, HSQOBJECT &rhs, SQInteger &res);
 SQUIRREL_API void sq_move(HSQUIRRELVM dest,HSQUIRRELVM src,SQInteger idx);
 
 /*object creation handling*/
@@ -381,6 +380,7 @@ SQUIRREL_API SQRESULT sq_setnativeclosurename(HSQUIRRELVM v,SQInteger idx,const 
 SQUIRREL_API SQRESULT sq_setnativeclosuredocstring(HSQUIRRELVM v,SQInteger idx,const char *docstring);
 SQUIRREL_API SQRESULT sq_setobjectdocstring(HSQUIRRELVM v, const HSQOBJECT *obj, const char *docstring);
 SQUIRREL_API SQRESULT sq_setinstanceup(HSQUIRRELVM v, SQInteger idx, SQUserPointer p);
+SQUIRREL_API SQUserPointer sq_getinlineuserdata(HSQUIRRELVM v, SQInteger idx);
 SQUIRREL_API SQRESULT sq_getinstanceup(HSQUIRRELVM v, SQInteger idx, SQUserPointer *p,SQUserPointer typetag);
 SQUIRREL_API SQRESULT sq_setclassudsize(HSQUIRRELVM v, SQInteger idx, SQInteger udsize);
 SQUIRREL_API SQRESULT sq_newclass(HSQUIRRELVM v,SQBool hasbase);
@@ -391,7 +391,7 @@ SQUIRREL_API SQRESULT sq_getmemberhandle(HSQUIRRELVM v,SQInteger idx,HSQMEMBERHA
 SQUIRREL_API SQRESULT sq_getbyhandle(HSQUIRRELVM v,SQInteger idx,const HSQMEMBERHANDLE *handle);
 SQUIRREL_API SQRESULT sq_setbyhandle(HSQUIRRELVM v,SQInteger idx,const HSQMEMBERHANDLE *handle);
 
-/*native fields: direct access to C++ struct fields in inline userdata*/
+/*native fields: direct access to fields of the C++ struct that an instance points to*/
 #define SQNFT_FLOAT32  0
 #define SQNFT_FLOAT64  1
 #define SQNFT_INT32    2
@@ -463,6 +463,25 @@ static inline void sq_resetobject(HSQOBJECT *po)
 #endif
   memset(po, 0, sizeof(*po));
 }
+#ifdef __cplusplus
+extern "C++" {
+#define sq_type(o) ((o)._type)
+#define sq_objflags(o) ((o)._flags)
+static inline void sq_obj_setflags(SQObject &o, SQObjectFlags flags) { o._flags = flags; }
+static inline void sq_obj_addflags(SQObject &o, SQObjectFlags flags) { o._flags |= flags; }
+static inline void sq_obj_clearflags(SQObject &o, SQObjectFlags flags) { o._flags &= ~flags; }
+static inline SQInteger sq_obj_integer(const SQObject &o) { return o._unVal.nInteger; }
+static inline SQFloat sq_obj_float(const SQObject &o) { return o._unVal.fFloat; }
+static inline SQUserPointer sq_obj_userpointer(const SQObject &o) { return o._unVal.pUserPointer; }
+static inline struct SQRefCounted *sq_obj_refcounted(const SQObject &o) { return o._unVal.pRefCounted; }
+static inline SQRawObjectVal sq_obj_rawval(const SQObject &o) { return o._unVal.raw; }
+static inline bool sq_obj_same(const SQObject &a, const SQObject &b) { return a._type == b._type && a._unVal.raw == b._unVal.raw; }
+static inline void sq_obj_setinteger(SQObject &o, SQInteger v) { sq_resetobject(&o); o._type = OT_INTEGER; o._unVal.nInteger = v; }
+static inline void sq_obj_setfloat(SQObject &o, SQFloat v) { sq_resetobject(&o); o._type = OT_FLOAT; o._unVal.fFloat = v; }
+static inline void sq_obj_setbool(SQObject &o, bool v) { sq_resetobject(&o); o._type = OT_BOOL; o._unVal.nInteger = v; }
+static inline void sq_obj_setuserpointer(SQObject &o, SQUserPointer p) { sq_resetobject(&o); o._type = OT_USERPOINTER; o._unVal.pUserPointer = p; }
+}
+#endif
 SQUIRREL_API const char *sq_objtostring(const HSQOBJECT *o);
 SQUIRREL_API SQBool sq_objtobool(const HSQOBJECT *o);
 SQUIRREL_API SQBool sq_obj_is_true(const HSQOBJECT *o);
@@ -482,6 +501,7 @@ SQUIRREL_API bool sq_fast_equal_by_value_deep(const HSQOBJECT *a, const HSQOBJEC
 
 SQUIRREL_API SQRESULT sq_obj_getuserdata(const HSQOBJECT *obj, SQUserPointer *p, SQUserPointer *typetag);
 SQUIRREL_API SQInteger sq_obj_getsize(const HSQOBJECT *obj);
+SQUIRREL_API SQInteger sq_obj_getkeys(const HSQOBJECT *obj, HSQOBJECT *keys, SQInteger max_keys);
 SQUIRREL_API SQRESULT sq_obj_getinstanceup(const HSQOBJECT *obj, SQUserPointer *p,
                                            SQUserPointer typetag);
 SQUIRREL_API SQRESULT sq_obj_set(HSQUIRRELVM v, const HSQOBJECT *obj,
@@ -537,26 +557,24 @@ SQUIRREL_API void sq_mergeglobalnames(const HSQOBJECT *bindings);
 
 
 /*UTILITY MACRO*/
-#define sq_isnumeric(o) ((o)._type&SQOBJECT_NUMERIC)
-#define sq_istable(o) ((o)._type==OT_TABLE)
-#define sq_isarray(o) ((o)._type==OT_ARRAY)
-#define sq_isfunction(o) ((o)._type==OT_FUNCPROTO)
-#define sq_isclosure(o) ((o)._type==OT_CLOSURE)
-#define sq_isgenerator(o) ((o)._type==OT_GENERATOR)
-#define sq_isnativeclosure(o) ((o)._type==OT_NATIVECLOSURE)
-#define sq_isstring(o) ((o)._type==OT_STRING)
-#define sq_isinteger(o) ((o)._type==OT_INTEGER)
-#define sq_isfloat(o) ((o)._type==OT_FLOAT)
-#define sq_isuserpointer(o) ((o)._type==OT_USERPOINTER)
-#define sq_isuserdata(o) ((o)._type==OT_USERDATA)
-#define sq_isthread(o) ((o)._type==OT_THREAD)
-#define sq_isnull(o) ((o)._type==OT_NULL)
-#define sq_isclass(o) ((o)._type==OT_CLASS)
-#define sq_isinstance(o) ((o)._type==OT_INSTANCE)
-#define sq_isbool(o) ((o)._type==OT_BOOL)
-#define sq_isweakref(o) ((o)._type==OT_WEAKREF)
-#define sq_type(o) ((o)._type)
-#define sq_objflags(o) ((o)._flags)
+#define sq_isnumeric(o) (sq_type(o)&SQOBJECT_NUMERIC)
+#define sq_istable(o) (sq_type(o)==OT_TABLE)
+#define sq_isarray(o) (sq_type(o)==OT_ARRAY)
+#define sq_isfunction(o) (sq_type(o)==OT_FUNCPROTO)
+#define sq_isclosure(o) (sq_type(o)==OT_CLOSURE)
+#define sq_isgenerator(o) (sq_type(o)==OT_GENERATOR)
+#define sq_isnativeclosure(o) (sq_type(o)==OT_NATIVECLOSURE)
+#define sq_isstring(o) (sq_type(o)==OT_STRING)
+#define sq_isinteger(o) (sq_type(o)==OT_INTEGER)
+#define sq_isfloat(o) (sq_type(o)==OT_FLOAT)
+#define sq_isuserpointer(o) (sq_type(o)==OT_USERPOINTER)
+#define sq_isuserdata(o) (sq_type(o)==OT_USERDATA)
+#define sq_isthread(o) (sq_type(o)==OT_THREAD)
+#define sq_isnull(o) (sq_type(o)==OT_NULL)
+#define sq_isclass(o) (sq_type(o)==OT_CLASS)
+#define sq_isinstance(o) (sq_type(o)==OT_INSTANCE)
+#define sq_isbool(o) (sq_type(o)==OT_BOOL)
+#define sq_isweakref(o) (sq_type(o)==OT_WEAKREF)
 
 #define SQ_OK (0)
 #define SQ_ERROR (-1)
@@ -595,5 +613,7 @@ struct SQObjectPtr;
 SQUIRREL_API SQRESULT sq_getstackobj(HSQUIRRELVM v,SQInteger idx, SQObjectPtr *po) = delete;
 SQUIRREL_API SQRESULT sq_obj_get(HSQUIRRELVM v, const HSQOBJECT *obj, const HSQOBJECT *slot,
                                     SQObjectPtr *out, bool raw) = delete;
+template <class T>
+SQInteger sq_obj_getkeys(const HSQOBJECT *obj, T *keys, SQInteger max_keys) = delete;
 
 #endif /*_SQUIRREL_H_*/

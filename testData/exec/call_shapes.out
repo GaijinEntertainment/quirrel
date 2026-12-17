@@ -5,8 +5,14 @@ default param, all passed: ok 3
 default param, one missing: ok 11
 typed param: ok 8
 typed param, wrong type: error: parameter 1 of 'typed' has an invalid type 'string' ; expected: 'integer'
+typed param with a default, missing: ok 6
+typed param with a default, wrong type: error: parameter 2 of 'typedDefault' has an invalid type 'string' ; expected: 'integer'
+typed param with a default, first wrong: error: parameter 1 of 'typedDefault' has an invalid type 'string' ; expected: 'integer'
+typed params with a default, both wrong: error: parameter 1 of 'typedDefault' has an invalid type 'string' ; expected: 'integer'
+two defaults, both missing: ok 111
+two defaults, no argument: error: wrong number of parameters passed to 'twoDefaults' testData/exec/call_shapes.nut:36 (1 passed, 4 required)
 vararg: ok 3
-too few arguments: error: wrong number of parameters passed to 'two' testData/exec/call_shapes.nut:36 (2 passed, 3 required)
+too few arguments: error: wrong number of parameters passed to 'two' testData/exec/call_shapes.nut:38 (2 passed, 3 required)
 too many arguments: error: wrong number of parameters passed to 'add' testData/exec/call_shapes.nut:31 (4 passed, 3 required)
 bound env: ok 7
 generator: ok 1,2
@@ -15,7 +21,7 @@ class method: ok 3
 deep recursion: ok 10000
 outers closed at return: ok 10
 error in a nested call: error: bad
-caller line: ok caller:44
+caller line: ok caller:46
 throw through calls: ok zero
 null call of a closure: ok 2
 null call of null: ok null
@@ -29,5 +35,6 @@ native tail call: ok 9
 native calls back: ok 11,12
 native closure in a local: ok integer
 native dropped during the call: ok integer null
+calls that meet full stacks in a new thread: ok 280,40
 under a debug hook: ok 15 calls 3 returns 4
 debug hook set in the same loop: ok 3 calls 0; under a debug hook: ok 3 calls 1

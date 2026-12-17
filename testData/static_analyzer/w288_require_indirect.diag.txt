@@ -1,4 +1,4 @@
-WARNING: w288 (param-count) Function '(module_foo.nut:1)' (2..2 parameters) is called with the wrong number of arguments (1).
+WARNING: w288 (param-count) Function '(module_foo.nut:1)' (2 parameters) is called with the wrong number of arguments (1).
 testData/static_analyzer/w288_require_indirect.nut:3:20
 
 let foo = mod.foo

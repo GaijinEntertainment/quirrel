@@ -23,10 +23,12 @@ SQClass::SQClass(SQSharedState *ss, SQClass *base) :
     _lockedTypeId = 0;
     _docstring_id = 0;
     _is_builtin_type = false;
+    _is_final = false;
     _builtin_type_id = OT_NULL;
     if(_base) {
         // inherited (unlike _hook): a subclass instance carries the base's _userpointer payload
         _markhook = _base->_markhook;
+        _typetag = _base->_typetag;
         _constructoridx = _base->_constructoridx;
         _udsize = _base->_udsize;
         _defaultvalues.copy(base->_defaultvalues);
@@ -64,6 +66,10 @@ SQClass* SQClass::Create(SQVM *v,SQClass *base)
 {
     SQObjectPtr baseRef; // _lock can drop the last reference
     if (base) {
+        if (base->_is_final) {
+            v->Raise_Error("Cannot inherit from a final class");
+            return nullptr;
+        }
         if (base->_is_builtin_type) {
             v->Raise_Error("Cannot inherit from built-in type '%s'", IdType2Name(base->_builtin_type_id));
             return nullptr;

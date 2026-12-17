@@ -1,0 +1,18 @@
+WARNING: w203 (bitwise-bool-paren) Result of bitwise operation used in boolean expression. Perhaps parentheses are missing?
+testData/static_analyzer/w203_xor.nut:4:8
+
+let r = true
+let a = p ^ q && r
+        ^---------
+let b = r || p ^ q
+
+
+WARNING: w203 (bitwise-bool-paren) Result of bitwise operation used in boolean expression. Perhaps parentheses are missing?
+testData/static_analyzer/w203_xor.nut:5:8
+
+let a = p ^ q && r
+let b = r || p ^ q
+        ^---------
+// these must NOT warn:
+
+

@@ -1,0 +1,106 @@
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:44:0
+
+function ownBreak(q) {
+^
+  while (true) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:54:0
+
+function realCondition(q) {
+^
+  while (q.len() > 0) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:90:0
+
+function foreachLoop(q) {
+^
+  foreach (v in q)
+
+
+WARNING: w226 (return-different-types) Function can return different types.
+testData/static_analyzer/w225_endless_loop.nut:116:0
+
+function mixedTypes(q) {
+^
+  while (true) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:126:0
+
+function whileFalse(q) {
+^
+  while (false) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:134:0
+
+function whileZero(q) {
+^
+  while (0) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:142:0
+
+function doWhileCond(q) {
+^
+  do {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:150:0
+
+function forCond(q) {
+^
+  for (; q.len() > 0;) {
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:164:0
+
+function breakAfterTry(g) {
+^
+  while (true) {
+
+
+WARNING: w217 (unconditional-terminated-loop) Unconditional 'break' inside a loop.
+testData/static_analyzer/w225_endless_loop.nut:172:4
+
+    }
+    break
+    ^----
+  }
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:176:0
+
+function lastBreak(q) {
+^
+  while (true) {
+
+
+WARNING: w217 (unconditional-terminated-loop) Unconditional 'break' inside a loop.
+testData/static_analyzer/w225_endless_loop.nut:181:4
+
+      return v
+    break
+    ^----
+  }
+
+
+WARNING: w225 (all-paths-return-value) Not all control paths return a value.
+testData/static_analyzer/w225_endless_loop.nut:221:0
+
+function breakInTry(q, c) {
+^
+  while (true) {
+
+

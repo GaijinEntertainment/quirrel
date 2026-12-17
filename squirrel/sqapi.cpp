@@ -41,6 +41,17 @@ static bool sq_aux_gettypedarg(HSQUIRRELVM v,SQInteger idx,SQObjectType type,SQO
 
 #define _GETSAFE_OBJ(v,idx,type,o) { if(!sq_aux_gettypedarg(v,idx,type,&o)) return SQ_ERROR; }
 
+static bool sq_aux_checkmutable(HSQUIRRELVM v, const SQObject &o)
+{
+    if (o._flags & SQOBJ_FLAG_IMMUTABLE) {
+        v->Raise_Error("trying to modify immutable '%s'",GetTypeName(o));
+        return false;
+    }
+    return true;
+}
+
+#define _CHECK_MUTABLE(v,o) { if(!sq_aux_checkmutable(v,o)) return SQ_ERROR; }
+
 #define sq_aux_paramscheck(v,count) \
 { \
     if(sq_gettop(v) < count){ v->Raise_Error("not enough params in the stack"); return SQ_ERROR; }\
@@ -68,12 +79,8 @@ HSQUIRRELVM sq_open(SQInteger initialstacksize)
     new (v) SQVM(ss);
     ss->_root_vm = v;
     sq_vm_assign_to_alloc_context(allocctx, v);
-    if(v->Init(NULL, initialstacksize)) {
-        return v;
-    }
-    sq_delete(allocctx, v, SQVM);
-    sq_vm_destroy_alloc_context(&allocctx);
-    return NULL;
+    v->Init(NULL, initialstacksize);
+    return v;
 }
 
 HSQUIRRELVM sq_newthread(HSQUIRRELVM friendvm, SQInteger initialstacksize)
@@ -85,13 +92,9 @@ HSQUIRRELVM sq_newthread(HSQUIRRELVM friendvm, SQInteger initialstacksize)
     v= (SQVM *)SQ_MALLOC(ss->_alloc_ctx, sizeof(SQVM));
     new (v) SQVM(ss);
 
-    if(v->Init(friendvm, initialstacksize)) {
-        friendvm->Push(SQObjectPtr(v));
-        return v;
-    } else {
-        sq_delete(ss->_alloc_ctx, v, SQVM);
-        return NULL;
-    }
+    v->Init(friendvm, initialstacksize);
+    friendvm->Push(SQObjectPtr(v));
+    return v;
 }
 
 SQInteger sq_getvmstate(HSQUIRRELVM v)
@@ -386,6 +389,19 @@ SQInteger sq_obj_getsize(const HSQOBJECT *obj)
     }
 }
 
+SQInteger sq_obj_getkeys(const HSQOBJECT *obj, HSQOBJECT *keys, SQInteger max_keys)
+{
+    if (obj->_type != OT_TABLE || _table(*obj)->CountUsed() > max_keys)
+        return SQ_ERROR;
+    SQInteger count = 0;
+    const auto inherited = obj->_flags & SQOBJ_FLAG_IMMUTABLE;
+    _table(*obj)->ForEachSlot([&](const SQObject &key, const SQObject &) {
+        keys[count] = key;
+        keys[count++]._flags |= inherited;
+    });
+    return count;
+}
+
 static SQRESULT getinstanceup_impl(SQInstance *inst, SQUserPointer *p,
                                    SQUserPointer typetag)
 {
@@ -626,8 +642,10 @@ SQBool sq_instanceof(HSQUIRRELVM v)
 {
     SQObjectPtr &obj = stack_get(v,-1);
     SQObjectPtr &cl = stack_get(v,-2);
-    if(sq_type(cl) != OT_CLASS)
-        return sq_throwerror(v,"invalid param type");
+    if(sq_type(cl) != OT_CLASS) {
+        sq_throwerror(v,"invalid param type");
+        return SQFalse;
+    }
 
     SQClass *cls = _class(cl);
     bool result = false;
@@ -654,6 +672,7 @@ SQRESULT sq_arrayappend(HSQUIRRELVM v,SQInteger idx)
     sq_aux_paramscheck(v,2);
     SQObjectPtr *arr;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,arr);
+    _CHECK_MUTABLE(v, *arr);
     _array(*arr)->Append(v->GetUp(-1));
     v->Pop();
     return SQ_OK;
@@ -666,6 +685,7 @@ SQRESULT sq_arraypop(HSQUIRRELVM v,SQInteger idx,SQBool pushval)
     sq_aux_paramscheck(v, 1);
     SQObjectPtr *arr;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,arr);
+    _CHECK_MUTABLE(v, *arr);
     if(_array(*arr)->Size() > 0) {
         if(pushval != 0){ v->Push(_array(*arr)->Top()); }
         _array(*arr)->Pop();
@@ -681,6 +701,7 @@ SQRESULT sq_arrayresize(HSQUIRRELVM v,SQInteger idx,SQInteger newsize)
     sq_aux_paramscheck(v,1);
     SQObjectPtr *arr;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,arr);
+    _CHECK_MUTABLE(v, *arr);
     if(newsize >= 0) {
         _array(*arr)->Resize(newsize);
         return SQ_OK;
@@ -696,6 +717,7 @@ SQRESULT sq_arrayreverse(HSQUIRRELVM v,SQInteger idx)
     sq_aux_paramscheck(v, 1);
     SQObjectPtr *o;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,o);
+    _CHECK_MUTABLE(v, *o);
     SQArray *arr = _array(*o);
     if(arr->Size() > 0) {
         SQObjectPtr t;
@@ -718,6 +740,7 @@ SQRESULT sq_arrayremove(HSQUIRRELVM v,SQInteger idx,SQInteger itemidx)
     sq_aux_paramscheck(v, 1);
     SQObjectPtr *arr;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,arr);
+    _CHECK_MUTABLE(v, *arr);
     return _array(*arr)->Remove(itemidx) ? SQ_OK : sq_throwerror(v,"index out of range");
 }
 
@@ -726,6 +749,7 @@ SQRESULT sq_arrayinsert(HSQUIRRELVM v,SQInteger idx,SQInteger destpos)
     sq_aux_paramscheck(v, 1);
     SQObjectPtr *arr;
     _GETSAFE_OBJ(v, idx, OT_ARRAY,arr);
+    _CHECK_MUTABLE(v, *arr);
     SQRESULT ret = _array(*arr)->Insert(destpos, v->GetUp(-1)) ? SQ_OK : sq_throwerror(v,"index out of range");
     v->Pop();
     return ret;
@@ -970,6 +994,7 @@ SQRESULT sq_getclosurename(HSQUIRRELVM v,SQInteger idx)
 SQRESULT sq_clear(HSQUIRRELVM v,SQInteger idx, SQBool freemem)
 {
     SQObject &o=stack_get(v,idx);
+    _CHECK_MUTABLE(v, o);
     switch(sq_type(o)) {
         case OT_TABLE: _table(o)->Clear(freemem);  break;
         case OT_ARRAY: _array(o)->Resize(0, freemem); break;
@@ -1236,6 +1261,13 @@ SQRESULT sq_setinstanceup(HSQUIRRELVM v, SQInteger idx, SQUserPointer p)
     return SQ_OK;
 }
 
+SQUserPointer sq_getinlineuserdata(HSQUIRRELVM v, SQInteger idx)
+{
+    SQObjectPtr &o = stack_get(v,idx);
+    if(sq_type(o) != OT_INSTANCE || _instance(o)->_class->_udsize <= 0) return NULL;
+    return _instance(o)->InlineUserData();
+}
+
 SQRESULT sq_setclassudsize(HSQUIRRELVM v, SQInteger idx, SQInteger udsize)
 {
     SQObjectPtr &o = stack_get(v,idx);
@@ -1331,11 +1363,6 @@ SQInteger sq_cmp(HSQUIRRELVM v)
     return res;
 }
 
-bool sq_cmpraw(HSQUIRRELVM v, HSQOBJECT &lhs, HSQOBJECT &rhs, SQInteger &res)
-{
-  return v->ObjCmp(SQObjectPtr(lhs), SQObjectPtr(rhs), res);
-}
-
 
 SQRESULT sq_newslot(HSQUIRRELVM v, SQInteger idx, SQBool bstatic)
 {
@@ -1392,8 +1419,8 @@ SQRESULT sq_rawset(HSQUIRRELVM v,SQInteger idx)
 
     SQObjectPtr &self = stack_get(v, idx);
 
-    if (self._flags & SQOBJ_FLAG_IMMUTABLE) {
-        v->Raise_Error("trying to modify immutable '%s'",GetTypeName(self));
+    if (!sq_aux_checkmutable(v, self)) {
+        v->Pop(2);
         return SQ_ERROR;
     }
 
@@ -1408,7 +1435,9 @@ SQRESULT sq_rawset(HSQUIRRELVM v,SQInteger idx)
         return sq_throwerror(v, "trying to modify a class that has already been instantiated, inherited or is locked manually");
     }
     if (tp == OT_TABLE || tp == OT_CLASS || tp == OT_INSTANCE || tp == OT_ARRAY) {
-        v->Raise_IdxError(v->GetUp(-2));
+        SQObjectPtr key = v->GetUp(-2);
+        v->Pop(2);
+        v->Raise_IdxError(key);
         return SQ_ERROR;
     }
     v->Pop(2);
@@ -1438,11 +1467,7 @@ SQRESULT sq_rawdeleteslot(HSQUIRRELVM v,SQInteger idx,SQBool pushval)
     sq_aux_paramscheck(v, 2);
     SQObjectPtr *self;
     _GETSAFE_OBJ(v, idx, OT_TABLE,self);
-
-    if (self->_flags & SQOBJ_FLAG_IMMUTABLE) {
-        v->Raise_Error("trying to modify immutable '%s'",GetTypeName(*self));
-        return SQ_ERROR;
-    }
+    _CHECK_MUTABLE(v, *self);
 
     SQObjectPtr &key = v->GetUp(-1);
     SQObjectPtr t;
@@ -1848,7 +1873,8 @@ SQRESULT sq_getbyhandle(HSQUIRRELVM v,SQInteger idx,const HSQMEMBERHANDLE *handl
         if (sq_type(self) != OT_INSTANCE)
             return sq_throwerror(v, "expected instance for native field");
         SQObjectPtr tmp;
-        _instance(self)->GetNativeField(handle->_index, tmp);
+        if (!_instance(self)->GetNativeField(handle->_index, tmp))
+            return sq_throwerror(v, SQInstance::NativeFieldGetError());
         propagate_immutable(self, tmp);
         v->Push(tmp);
         return SQ_OK;
@@ -1868,16 +1894,13 @@ SQRESULT sq_getbyhandle(HSQUIRRELVM v,SQInteger idx,const HSQMEMBERHANDLE *handl
 SQRESULT sq_setbyhandle(HSQUIRRELVM v,SQInteger idx,const HSQMEMBERHANDLE *handle)
 {
     SQObjectPtr &self = stack_get(v,idx);
-    if (self._flags & SQOBJ_FLAG_IMMUTABLE) {
-        v->Raise_Error("trying to modify immutable '%s'",GetTypeName(self));
-        return SQ_ERROR;
-    }
+    _CHECK_MUTABLE(v, self);
     SQObjectPtr &newval = stack_get(v,-1);
     if (handle->_isNativeField) {
         if (sq_type(self) != OT_INSTANCE)
             return sq_throwerror(v,"expected instance for native field");
         if (!_instance(self)->SetNativeField(handle->_index, newval))
-            return sq_throwerror(v,"type mismatch in native field assignment");
+            return sq_throwerror(v, _instance(self)->NativeFieldSetError());
         v->Pop();
         return SQ_OK;
     }
@@ -2101,10 +2124,6 @@ SQRESULT sq_mark_pure_inplace(HSQUIRRELVM v, SQInteger idx)
     SQObjectPtr &o = stack_get(v, idx);
     SQObjectType tp = sq_type(o);
     if (tp == OT_CLOSURE) {
-        if (_closure(o)->_function->_isAsync) {
-            v->Raise_Error("an async function cannot be pure: each call starts a new task");
-            return SQ_ERROR;
-        }
         _closure(o)->_function->_purefunction = true;
     }
     else if (tp == OT_NATIVECLOSURE)

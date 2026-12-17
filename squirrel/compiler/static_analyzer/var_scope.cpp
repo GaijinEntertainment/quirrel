@@ -5,7 +5,6 @@
 #include "var_scope.h"
 #include "value_ref.h"
 #include "symbol_info.h"
-#include "external_value.h"
 #include "naming.h"
 #include "checker_visitor.h"
 #include "compiler/compilationcontext.h"
@@ -14,6 +13,56 @@
 namespace SQCompilation
 {
 
+
+static const ValueRef *findInTable(const VarScope::SymbolTable *table, const char *name) {
+  if (!table)
+    return nullptr;
+  auto it = table->find(name);
+  return it != table->end() ? it->second : nullptr;
+}
+
+template <typename Op>
+static void applyToOwnCopiesOfSharedOnlyInLeft(VarScope *l, const VarScope *r, Op op) {
+  if (!l->sharedSymbols)
+    return;
+  assert(l->sharedSymbols == r->sharedSymbols && "Scope corruption");
+  for (auto &kv : l->symbols) {
+    if (r->symbols.count(kv.first))
+      continue;
+    const ValueRef *shared = findInTable(l->sharedSymbols, kv.first);
+    if (shared && shared->info == kv.second->info)
+      op(kv.second, shared);
+  }
+}
+
+void VarScope::shareReadOnlySymbols(const SymbolTable *shared, Arena *a) {
+  sharedSymbols = shared;
+  sharedArena = a;
+}
+
+const ValueRef *VarScope::findSymbol(const char *name) const {
+  if (const ValueRef *v = findInTable(&symbols, name))
+    return v;
+  return findInTable(sharedSymbols, name);
+}
+
+ValueRef *VarScope::findSymbolForWrite(const char *name) {
+  auto it = symbols.find(name);
+  if (it != symbols.end())
+    return it->second;
+
+  if (!sharedSymbols)
+    return nullptr;
+
+  auto shared = sharedSymbols->find(name);
+  if (shared == sharedSymbols->end())
+    return nullptr;
+
+  void *mem = sharedArena->allocate(sizeof(ValueRef));
+  ValueRef *v = new (mem) ValueRef(*shared->second);
+  symbols[shared->first] = v;
+  return v;
+}
 
 void VarScope::copyFrom(const VarScope *other) {
   VarScope *l = this;
@@ -32,6 +81,15 @@ void VarScope::copyFrom(const VarScope *other) {
       ++it;
     }
 
+    if (l->sharedSymbols) {
+      for (auto own = thisSymbols.begin(); own != thisSymbols.end();) {
+        if (!otherSymbols.count(own->first) && l->sharedSymbols->count(own->first))
+          own = thisSymbols.erase(own);
+        else
+          ++own;
+      }
+    }
+
     l = l->parent;
     r = r->parent;
   }
@@ -44,20 +102,13 @@ void VarScope::intersectScopes(const VarScope *other) {
   while (l) {
     assert(l->owner == r->owner && "Scope corruption");
 
-    auto &thisSymbols = l->symbols;
-    auto &otherSymbols = r->symbols;
-    auto it = otherSymbols.begin();
-    auto ie = otherSymbols.end();
-    auto te = thisSymbols.end();
-
-    while (it != ie) {
-      auto f = thisSymbols.find(it->first);
-      if (f != te) {
-        if (it->second->info == f->second->info)
-          f->second->intersectValue(it->second);
-      }
-      ++it;
+    for (const auto &kv : r->symbols) {
+      ValueRef *f = l->findSymbolForWrite(kv.first);
+      if (f && kv.second->info == f->info)
+        f->intersectValue(kv.second);
     }
+
+    applyToOwnCopiesOfSharedOnlyInLeft(l, r, [](ValueRef *own, const ValueRef *shared) { own->intersectValue(shared); });
 
     l = l->parent;
     r = r->parent;
@@ -89,21 +140,20 @@ void VarScope::merge(const VarScope *other, bool joinFlags) {
     assert(l->depth == r->depth && "Scope corruption");
     assert(l->owner == r->owner && "Scope corruption");
 
-    auto &originSymbols = l->symbols;
-    const auto &branchSymbols = r->symbols;
-
-    for (const auto &kv : branchSymbols) {
-      auto it = originSymbols.find(kv.first);
-      if (it != originSymbols.end()) {
+    for (const auto &kv : r->symbols) {
+      ValueRef *origin = l->findSymbolForWrite(kv.first);
+      if (origin) {
         // Lambdas declared on the same line could have same names
-        if (it->second->info == kv.second->info) {
-          it->second->merge(kv.second, joinFlags);
+        if (origin->info == kv.second->info) {
+          origin->merge(kv.second, joinFlags);
         }
       }
       // Otherwise (would be under `else`) the symbol only exists in branch
       // (e.g., lambda created in ternary) - it's local to that branch,
       // don't propagate to origin scope
     }
+
+    applyToOwnCopiesOfSharedOnlyInLeft(l, r, [joinFlags](ValueRef *own, const ValueRef *shared) { own->merge(shared, joinFlags); });
 
     l = l->parent;
     r = r->parent;
@@ -129,6 +179,7 @@ VarScope *VarScope::copy(Arena *a, bool forClosure) const {
   VarScope *parentCopy = parent ? parent->copy(a, forClosure) : nullptr;
   void *mem = a->allocate(sizeof(VarScope));
   VarScope *thisCopy = new(mem) VarScope(owner, parentCopy);
+  thisCopy->shareReadOnlySymbols(sharedSymbols, sharedArena);
 
   for (auto &kv : symbols) {
     const char *k = kv.first;
@@ -157,11 +208,8 @@ VarScope *VarScope::copy(Arena *a, bool forClosure) const {
 static SourceLoc getSymbolLocation(const ValueRef *v) {
   const SymbolInfo *info = v->info;
   if (info->kind == SK_IMPORT) {
-    if (info->declarator.imp) // real `from X import Y` slot
-      return {info->declarator.imp->line, info->declarator.imp->column};
-    // host binding: coords on the ExternalValue
-    assert(v->externalValue);
-    return {v->externalValue->line, v->externalValue->column};
+    assert(info->declarator.imp);
+    return {info->declarator.imp->line, info->declarator.imp->column};
   }
   const Node *node = info->extractPointedNode();
   if (!node)
@@ -196,16 +244,10 @@ void VarScope::checkUnusedSymbols(CheckerVisitor *checker) {
 
     if (!info->used && n[0] != '_') {
       if (info->kind == SK_IMPORT) {
-        if (const ImportInfo *import = info->declarator.imp) {
-          checker->report(import->line, import->column, (int)strlen(import->name),
-            DiagnosticsId::DI_IMPORTED_NEVER_USED, import->name);
-        }
-        else {
-          // Host binding: report with "external binding" wording, coords from ExternalValue.
-          assert(v->externalValue);
-          checker->report(v->externalValue->line, v->externalValue->column, (int)strlen(n),
-            DiagnosticsId::DI_DECLARED_NEVER_USED, "external binding", n);
-        }
+        const ImportInfo *import = info->declarator.imp;
+        assert(import);
+        checker->report(import->line, import->column, (int)strlen(import->name),
+          DiagnosticsId::DI_IMPORTED_NEVER_USED, import->name);
       }
       else {
         checker->report(info->extractPointedNode(), DiagnosticsId::DI_DECLARED_NEVER_USED, info->contextName(), n);

@@ -79,8 +79,6 @@ void SQLexer::Init(const char *sourceText, size_t sourceTextSize)
     ADD_KEYWORD(global, TK_GLOBAL);
     ADD_KEYWORD(not, TK_NOT);
     ADD_KEYWORD(let, TK_LET);
-    ADD_KEYWORD(async, TK_ASYNC);
-    ADD_KEYWORD(await, TK_AWAIT);
 
     _sourceText = sourceText;
     _sourceTextSize = sourceTextSize;
@@ -691,19 +689,10 @@ SQInteger SQLexer::ReadNumber()
                         _ctx.throwError(_tokenline, _tokencolumn, _currentcolumn - _tokencolumn, "float constant underflow");
                 }
             }
+            if (_fvalue > FLT_MAX)
+                _ctx.throwError(_tokenline, _tokencolumn, _currentcolumn - _tokencolumn, "float constant overflow");
         }
 #endif
-
-        if(sizeof(_fvalue) == sizeof(float))
-        {
-            if (_fvalue >= FLT_MAX)
-                _ctx.throwError(_tokenline, _tokencolumn, _currentcolumn - _tokencolumn, "float constant overflow");
-        }
-        else if(sizeof(_fvalue) == sizeof(double))
-        {
-            if (_fvalue >= DBL_MAX)
-                _ctx.throwError(_tokenline, _tokencolumn, _currentcolumn - _tokencolumn, "float constant overflow");
-        }
         return TK_FLOAT;
     case TINT:
         if(!LexInteger(&_longstr[0],(SQUnsignedInteger *)&_nvalue))

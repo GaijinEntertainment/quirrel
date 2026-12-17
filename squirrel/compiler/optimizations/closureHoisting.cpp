@@ -517,19 +517,15 @@ void ClosureHoistingOpt::HoistingVisitor::visitScopedBody(Statement *body) {
 
 void ClosureHoistingOpt::HoistingVisitor::visitTryStatement(TryStatement *stmt) {
   visitScopedBody(stmt->tryStatement());
-  for (auto &c : stmt->catches()) {
-    if (c.type)
-      c.type->visit(this);
 
-    // The exception variable is block-scoped to its catch body.
-    ArenaVector<const char *> names(&owner->arena);
-    ArenaVector<const char *> added(&owner->arena);
-    ArenaVector<const char *> hidden(&owner->arena);
-    names.push_back(c.exception->name());
-    enterScopeNames(names, added, hidden);
-    visitScopedBody(c.body);
-    leaveScopeNames(added, hidden);
-  }
+  // The exception variable is block-scoped to the catch body.
+  ArenaVector<const char *> names(&owner->arena);
+  ArenaVector<const char *> added(&owner->arena);
+  ArenaVector<const char *> hidden(&owner->arena);
+  names.push_back(stmt->exceptionId()->name());
+  enterScopeNames(names, added, hidden);
+  visitScopedBody(stmt->catchStatement());
+  leaveScopeNames(added, hidden);
 }
 
 void ClosureHoistingOpt::HoistingVisitor::visitForStatement(ForStatement *f) {

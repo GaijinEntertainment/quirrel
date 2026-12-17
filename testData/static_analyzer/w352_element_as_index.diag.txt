@@ -1,0 +1,27 @@
+WARNING: w352 (element-as-index) Parameter 'idx' is an index, but it gets the element 'users[idx]', which can be a table or an array. Did you mean 'idx'?
+testData/static_analyzer/w352_element_as_index.nut:9:32
+
+function mkClient(users, idx, rows, rowIndex, units, unit) {
+  let a = clientCfg(users[idx], users[idx]) //warning:element-as-index
+                                ^---------
+  let b = clientCfg(users[idx], users?[idx]) //warning:element-as-index
+
+
+WARNING: w352 (element-as-index) Parameter 'idx' is an index, but it gets the element 'users?[idx]', which can be a table or an array. Did you mean 'idx'?
+testData/static_analyzer/w352_element_as_index.nut:10:32
+
+  let a = clientCfg(users[idx], users[idx]) //warning:element-as-index
+  let b = clientCfg(users[idx], users?[idx]) //warning:element-as-index
+                                ^----------
+  let c = showRow(rows[rowIndex]) //warning:element-as-index
+
+
+WARNING: w352 (element-as-index) Parameter 'rowIndex' is an index, but it gets the element 'rows[rowIndex]', which can be a table or an array. Did you mean 'rowIndex'?
+testData/static_analyzer/w352_element_as_index.nut:11:18
+
+  let b = clientCfg(users[idx], users?[idx]) //warning:element-as-index
+  let c = showRow(rows[rowIndex]) //warning:element-as-index
+                  ^-------------
+  let d = clientCfg(users[idx], idx)
+
+

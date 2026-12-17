@@ -1,0 +1,24 @@
+WARNING: w337 (conditional-arity-mismatch) Call with 1 argument, but 'f1' may hold a function taking 2 parameters.
+testData/static_analyzer/w337_imported_arms.nut:9:10
+
+let f1 = cond ? fabs : atan2
+let _r1 = f1(1.0)
+          ^------
+
+
+WARNING: w337 (conditional-arity-mismatch) Call with 2 arguments, but 'f2' may hold a function taking 1 parameter.
+testData/static_analyzer/w337_imported_arms.nut:12:10
+
+let f2 = cond ? format : fabs
+let _r2 = f2("%d", 1)
+          ^----------
+
+
+WARNING: w337 (conditional-arity-mismatch) Call with 1 argument, but 'f5' may hold a function taking 2 parameters.
+testData/static_analyzer/w337_imported_arms.nut:15:10
+
+let f5 = cond ? fabs : foo
+let _r5 = f5(1.0)
+          ^------
+
+

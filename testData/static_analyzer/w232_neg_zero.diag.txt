@@ -1,0 +1,63 @@
+WARNING: w232 (always-true-or-false) Expression is always 'false'.
+testData/static_analyzer/w232_neg_zero.nut:2:6
+
+function negZero() {
+  if (-0.0)
+      ^---
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'false'.
+testData/static_analyzer/w232_neg_zero.nut:8:6
+
+function posZero() {
+  if (0.0)
+      ^--
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'true'.
+testData/static_analyzer/w232_neg_zero.nut:14:6
+
+function nonZeroFloat() {
+  if (1.0)
+      ^--
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'true'.
+testData/static_analyzer/w232_neg_zero.nut:20:6
+
+function trueLiteral() {
+  if (true)
+      ^---
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'true'.
+testData/static_analyzer/w232_neg_zero.nut:26:6
+
+function nonZeroInt() {
+  if (1)
+      ^
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'true'.
+testData/static_analyzer/w232_neg_zero.nut:32:6
+
+function stringLiteral() {
+  if ("s")
+      ^--
+    return 1
+
+
+WARNING: w232 (always-true-or-false) Expression is always 'false'.
+testData/static_analyzer/w232_neg_zero.nut:38:6
+
+function nullLiteral() {
+  if (null)
+      ^---
+    return 1
+
+

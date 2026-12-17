@@ -118,16 +118,12 @@ public:
 
     template <class T, SQRAT_STD::enable_if_t<SQRAT_STD::is_arithmetic_v<T>, bool> = false>
     Object(T t, HSQUIRRELVM v) : vm(v) {
-        sq_resetobject(&obj);
         if constexpr (SQRAT_STD::is_same_v<T, bool>) {
-            obj._type = OT_BOOL;
-            obj._unVal.nInteger = t ? 1 : 0;
+            sq_obj_setbool(obj, t);
         } else if constexpr (SQRAT_STD::is_floating_point_v<T>) {
-            obj._type = OT_FLOAT;
-            obj._unVal.fFloat = (SQFloat)t;
+            sq_obj_setfloat(obj, (SQFloat)t);
         } else {
-            obj._type = OT_INTEGER;
-            obj._unVal.nInteger = (SQInteger)t;
+            sq_obj_setinteger(obj, (SQInteger)t);
         }
     }
 
@@ -166,7 +162,7 @@ public:
     }
 
     SQObjectType GetType() const {
-        return GetObject()._type;
+        return sq_type(GetObject());
     }
 
     bool IsNull() const {
@@ -290,25 +286,32 @@ public:
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     template <class T>
     T Cast() const {
-        static_assert(VarControlsValueLifeTime<T>::value == 0,
-                      "direct cast to T failed due to value is bound to Var<T>. use GetVar() instead");
+        static_assert(!var_is_view_v<T>, "a view would outlive this call: get an owning type, or keep the handle in a variable and use GetVar()");
         return GetVar<T>().value;
     }
 
+    /// Gets the value as Var<T>; a view Var borrows from this handle (see var_is_view_v)
     template<class T>
-    Var<T>  GetVar() const
-    {
+    Var<T> GetVar() const & {
+        struct Pop {
+            HSQUIRRELVM vm;
+            ~Pop() { sq_pop(vm, 1); }
+        };
         sq_pushobject(vm, GetObject());
-        Var<T> ret(vm, -1);
-        sq_pop(vm, 1);
-        return ret;
+        Pop pop{vm}; // after the Var is built in place: a view Var cannot be moved
+        return Var<T>(vm, -1);
+    }
+
+    template<class T>
+    Var<T> GetVar() const && {
+        static_assert(!var_is_view_v<T>, "a view from a temporary handle would dangle: keep the handle in a variable");
+        return static_cast<const Object &>(*this).GetVar<T>();
     }
 
     /// Gets object slot value as a certain C++ type
     template<class T, bool raw>
     T GetSlotValueImpl(const char* slot, int slen, T def_val) const {
-        static_assert(VarControlsValueLifeTime<T>::value == 0,
-                      "direct cast to T failed due to value is bound to Var<T>");
+        static_assert(!var_is_view_v<T>, "a view of a slot value would dangle: get an owning type");
         sq_pushobject(vm, GetObject());
         sq_pushstring(vm, slot, slen);
 
@@ -338,8 +341,7 @@ public:
 
     template<class T, bool raw>
     T GetSlotValueImpl(SQInteger slot, T def_val) const {
-        static_assert(VarControlsValueLifeTime<T>::value == 0,
-                      "direct cast to T failed due to value is bound to Var<T>");
+        static_assert(!var_is_view_v<T>, "a view of a slot value would dangle: get an owning type");
         sq_pushobject(vm, GetObject());
         sq_pushinteger(vm, slot);
 
@@ -371,8 +373,7 @@ public:
     template<class T, bool raw>
     T GetSlotValueImpl(const Object &key, T def_val) const {
         SQRAT_ASSERT(key.IsNull() || key.GetVM() == vm);
-        static_assert(VarControlsValueLifeTime<T>::value == 0,
-                      "direct cast to T failed due to value is bound to Var<T>");
+        static_assert(!var_is_view_v<T>, "a view of a slot value would dangle: get an owning type");
         HSQOBJECT res;
         if (SQ_FAILED(sq_obj_get(vm, &obj, &key.obj, &res, raw)))
           return def_val;
@@ -421,11 +422,11 @@ public:
     bool Next(iterator& iter) const;
 
     void FreezeSelf() {
-        obj._flags |= SQOBJ_FLAG_IMMUTABLE;
+        sq_obj_addflags(obj, SQOBJ_FLAG_IMMUTABLE);
     }
 
     void UnfreezeSelf() {
-        obj._flags &= ~SQOBJ_FLAG_IMMUTABLE;
+        sq_obj_clearflags(obj, SQOBJ_FLAG_IMMUTABLE);
     }
 
     const SQRAT_STD::string_view GetString(const SQRAT_STD::string_view def_val = {}) const {
@@ -444,7 +445,7 @@ protected:
       sq_pushstring(vm, name, -1);
 
       SQUserPointer funcPtr = sq_newuserdata(vm, sizeof(func));
-      new (funcPtr) Func(func);
+      Sqrat::construct_at(static_cast<Func*>(funcPtr), func);
       sq_setreleasehook(vm, -1, ImplaceFreeReleaseHook<Func>);
 
       sq_newclosure(vm, func_thunk, 1);
@@ -465,7 +466,7 @@ protected:
       sq_pushinteger(vm, index);
 
       SQUserPointer funcPtr = sq_newuserdata(vm, sizeof(func));
-      new (funcPtr) Func(func);
+      Sqrat::construct_at(static_cast<Func*>(funcPtr), func);
       sq_setreleasehook(vm, -1, ImplaceFreeReleaseHook<Func>);
 
       sq_newclosure(vm, func_thunk, 1);

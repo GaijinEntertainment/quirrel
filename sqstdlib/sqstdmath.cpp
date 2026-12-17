@@ -8,6 +8,7 @@
 #include <squirrel/sqvm.h>
 #include <squirrel/sqstate.h>
 #include "sqstdhash.h"
+#include "sqstdint64.h"
 
 #define SINGLE_ARG_FUNC(_funcname) static SQInteger math_##_funcname(HSQUIRRELVM v){ \
     SQFloat f; \
@@ -57,13 +58,8 @@ static SQInteger math_abs(HSQUIRRELVM v)
     sq_getstackobj(v, 2, &arg);
     if (sq_type(arg) == OT_FLOAT)
         sq_pushfloat(v, fabs(_float(arg)));
-    else {
-#ifdef _SQ64
+    else
         sq_pushinteger(v, llabs(_integer(arg)));
-#else
-        sq_pushinteger(v, abs(_integer(arg)));
-#endif
-    }
     return 1;
 }
 
@@ -120,7 +116,7 @@ static SQInteger math_min_max(HSQUIRRELVM v, const char *funcname)
     }
 
     SQInteger cres = 0;
-    if (!sq_cmpraw(v, cur, objRes, cres))
+    if (!sq_obj_cmp(v, &cur, &objRes, &cres))
       return sq_throwerror(v, "Internal error, comparison failed");
 
     if (cres == CmpRes)
@@ -152,13 +148,13 @@ static SQInteger math_clamp(HSQUIRRELVM v)
 
   const char *cmpFailedErrText = "Internal error, comparison failed";
 
-  if (!sq_cmpraw(v, lo, hi, cres))
+  if (!sq_obj_cmp(v, &lo, &hi, &cres))
     return sq_throwerror(v, cmpFailedErrText);
 
   if (cres > 0)
     return sq_throwerror(v, "Invalid clamp range: min>max");
 
-  if (!sq_cmpraw(v, x, lo, cres))
+  if (!sq_obj_cmp(v, &x, &lo, &cres))
     return sq_throwerror(v, cmpFailedErrText);
 
   if (cres < 0) {
@@ -166,7 +162,7 @@ static SQInteger math_clamp(HSQUIRRELVM v)
     return 1;
   }
 
-  if (!sq_cmpraw(v, x, hi, cres))
+  if (!sq_obj_cmp(v, &x, &hi, &cres))
     return sq_throwerror(v, cmpFailedErrText);
 
   if (cres > 0) {
@@ -213,6 +209,14 @@ static const SQRegFunctionFromStr mathlib_funcs[] = {
 SQRESULT sqstd_register_mathlib(HSQUIRRELVM v)
 {
     math_randomize_seed(v);
+
+    sq_pushstring(v, "Int64", -1);
+    if (SQ_FAILED(sqstd_pushint64class(v))) {
+        sq_poptop(v);
+        return SQ_ERROR;
+    }
+    if (SQ_FAILED(sq_newslot(v, -3, SQFalse)))
+        return SQ_ERROR;
 
     SQInteger i = 0;
     while (mathlib_funcs[i].f) {

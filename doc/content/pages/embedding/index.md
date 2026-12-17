@@ -53,9 +53,8 @@ function, record `sq_gettop` on entry and restore it on an error path.
 
 ## Build configuration
 
-- `_SQ64` makes `SQInteger` 64 bit. It is on by default, also on a 32-bit
-  platform. `SQFloat` is a separate choice: `float`, or `double` with
-  `SQUSEDOUBLE`.
+- `SQInteger` is a signed 64-bit type on all platforms.
+  `SQFloat` is a 32-bit `float`.
 - `NO_GARBAGE_COLLECTOR` removes the mark-and-sweep pass, described below.
 
 ## Memory management

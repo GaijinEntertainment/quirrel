@@ -52,26 +52,32 @@ public:
     ArrayBase(HSQOBJECT o, HSQUIRRELVM v) : Object(o, v) {
     }
 
+    // Bind, SetValue, Append and Resize return false when the VM refuses the change (a frozen array, a bad
+    // index); the VM keeps the error, so a native function can return SQ_ERROR to throw it to the script.
+
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     /// Binds a Table or Class to the specific element of Array (can be used to facilitate namespaces)
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    void Bind(const SQInteger index, Object& object) {
+    bool Bind(const SQInteger index, Object& object) {
+        SQInteger top = sq_gettop(vm);
         sq_pushobject(vm, GetObject());
         sq_pushinteger(vm, index);
         sq_pushobject(vm, object.GetObject());
-        sq_set(vm, -3);
-        sq_pop(vm,1); // pop array
+        bool ok = SQ_SUCCEEDED(sq_set(vm, -3));
+        sq_settop(vm, top);
+        return ok;
     }
 
 
     template<class V>
-    ArrayBase& SetValue(const SQInteger index, const V& val) {
+    bool SetValue(const SQInteger index, const V& val) {
+        SQInteger top = sq_gettop(vm);
         sq_pushobject(vm, GetObject());
         sq_pushinteger(vm, index);
         PushVar(vm, val);
-        sq_set(vm, -3);
-        sq_pop(vm,1); // pop array
-        return *this;
+        bool ok = SQ_SUCCEEDED(sq_set(vm, -3));
+        sq_settop(vm, top);
+        return ok;
     }
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -93,10 +99,17 @@ public:
     }
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /// Returns the element at a given index
+    /// Returns the element at a given index; a view borrows from this array (see var_is_view_v)
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     template <typename T>
-    T GetValue(int index)
+    T GetValue(int index) &&
+    {
+        static_assert(!var_is_view_v<T>, "a view from a temporary array would dangle: keep the array in a variable");
+        return GetValue<T>(index);
+    }
+
+    template <typename T>
+    T GetValue(int index) &
     {
         sq_pushobject(vm, obj);
         sq_pushinteger(vm, index);
@@ -163,77 +176,30 @@ public:
     }
 
     template<class V>
-    ArrayBase& Append(const V& val) {
+    bool Append(const V& val) {
+        SQInteger top = sq_gettop(vm);
         sq_pushobject(vm, GetObject());
         PushVar(vm, val);
-        sq_arrayappend(vm, -2);
-        sq_pop(vm,1); // pop array
-        return *this;
+        bool ok = SQ_SUCCEEDED(sq_arrayappend(vm, -2));
+        sq_settop(vm, top);
+        return ok;
     }
 
     template<class V>
-    ArrayBase& Append(V* val) {
+    bool Append(V* val) {
+        SQInteger top = sq_gettop(vm);
         sq_pushobject(vm, GetObject());
         PushVar(vm, val);
-        sq_arrayappend(vm, -2);
-        sq_pop(vm,1); // pop array
-        return *this;
+        bool ok = SQ_SUCCEEDED(sq_arrayappend(vm, -2));
+        sq_settop(vm, top);
+        return ok;
     }
 
-    template<class V>
-    ArrayBase& Insert(const SQInteger destpos, const V& val) {
+    bool Resize(const SQInteger newsize) {
         sq_pushobject(vm, GetObject());
-        PushVar(vm, val);
-        sq_arrayinsert(vm, -2, destpos);
-        sq_pop(vm,1); // pop array
-        return *this;
-    }
-
-    template<class V>
-    ArrayBase& Insert(const SQInteger destpos, V* val) {
-        sq_pushobject(vm, GetObject());
-        PushVar(vm, val);
-        sq_arrayinsert(vm, -2, destpos);
-        sq_pop(vm,1); // pop array
-        return *this;
-    }
-
-    /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /// Removes the last element from the Array and returns it (returns null if failed)
-    /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    Object Pop() {
-        HSQOBJECT slotObj;
-        sq_pushobject(vm, GetObject());
-        if(SQ_FAILED(sq_arraypop(vm, -1, true))) {
-            sq_pop(vm, 1);
-            return Object(); // Return a NULL object
-        } else {
-            SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm, -1, &slotObj)));
-            Object ret(slotObj, vm);
-            sq_pop(vm, 2);
-            return ret;
-        }
-    }
-
-    ArrayBase& Remove(const SQInteger itemidx) {
-        sq_pushobject(vm, GetObject());
-        sq_arrayremove(vm, -1, itemidx);
-        sq_pop(vm,1); // pop array
-        return *this;
-    }
-
-    ArrayBase& Resize(const SQInteger newsize) {
-        sq_pushobject(vm, GetObject());
-        sq_arrayresize(vm, -1, newsize);
-        sq_pop(vm,1); // pop array
-        return *this;
-    }
-
-    ArrayBase& Reverse() {
-        sq_pushobject(vm, GetObject());
-        sq_arrayreverse(vm, -1);
-        sq_pop(vm,1); // pop array
-        return *this;
+        bool ok = SQ_SUCCEEDED(sq_arrayresize(vm, -1, newsize));
+        sq_pop(vm, 1);
+        return ok;
     }
 
     SQInteger Length() const {

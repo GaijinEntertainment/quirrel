@@ -49,7 +49,7 @@ assert(r1 == r1again)
 
 assert(m.PI > 3.14 && m.PI < 3.15)
 assert(m.RAND_MAX > 0)
-assert(m.FLT_MAX > 0.0)
+assert(m.FLT_MAX == 3.4028234663852886e+38)
 assert(m.FLT_MIN > 0.0)
 
 function mustThrow(label, fn) {

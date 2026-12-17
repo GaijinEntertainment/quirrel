@@ -142,19 +142,10 @@ public:
         alignas(C) char buf[sizeof(C)] = {};
         C* dummy = reinterpret_cast<C*>(buf);
         SQInteger offset = (SQInteger)((const char*)&(dummy->*member) - (const char*)dummy);
-        SQRESULT res = sq_registernativefield(vm, -1, name, offset, NativeFieldTypeFor<V>::value);
-        SQRAT_UNUSED(res);
+        [[maybe_unused]] SQRESULT res = sq_registernativefield(vm, -1, name, offset, NativeFieldTypeFor<V>::value);
         SQRAT_ASSERTF(SQ_SUCCEEDED(res),
             "NativeVar('%s') failed: call UseInlineUserdata() before registering native fields", name);
         sq_pop(vm, 1);
-        return *this;
-    }
-
-    template<class V>
-    Class& StaticVar(const char* name, V* var) {
-        ClassData<C>* cd = ClassType<C>::getClassData(vm);
-        BindAccessor(name, &var, sizeof(var), &sqStaticGet<C, V>, cd->getTable); //-V522
-        BindAccessor(name, &var, sizeof(var), &sqStaticSet<C, V>, cd->setTable); //-V522
         return *this;
     }
 
@@ -165,16 +156,6 @@ public:
             BindAccessor(name, &getMethod, sizeof(getMethod), SqMemberFunc<C, F1>(), cd->getTable); //-V522
         if(setMethod != NULL)
             BindAccessor(name, &setMethod, sizeof(setMethod), SqMemberFunc<C, F2>(), cd->setTable); //-V522
-        return *this;
-    }
-
-    template<class F1, class F2>
-    Class& GlobalProp(const char* name, F1 getMethod, F2 setMethod) {
-        ClassData<C>* cd = ClassType<C>::getClassData(vm);
-        if(getMethod != NULL)
-            BindAccessor(name, &getMethod, sizeof(getMethod), SqMemberGlobalThunk<F1>(), cd->getTable); //-V522
-        if(setMethod != NULL)
-            BindAccessor(name, &setMethod, sizeof(setMethod), SqMemberGlobalThunk<F2>(), cd->setTable); //-V522
         return *this;
     }
 
@@ -214,13 +195,6 @@ public:
             SQRAT_VERIFY(SQ_SUCCEEDED(sq_setnativeclosuredocstring(vm, -1, docstring)));
         SQRAT_VERIFY(SQ_SUCCEEDED(sq_newslot(vm, -3, false)));
         sq_pop(vm, 1);
-        return *this;
-    }
-
-    /// Binds a read-only class property (using a global function instead of a member function)
-    template<class F>
-    Class& GlobalProp(const char* name, F getMethod) {
-        BindAccessor(name, &getMethod, sizeof(getMethod), SqMemberGlobalThunk<F>(), ClassType<C>::getClassData(vm)->getTable); //-V522
         return *this;
     }
 
@@ -306,7 +280,7 @@ protected:
       sq_pushstring(vm, name, -1);
 
       SQUserPointer funcPtr = sq_newuserdata(vm, sizeof(func));
-      new (funcPtr) Func(func);
+      Sqrat::construct_at(static_cast<Func*>(funcPtr), func);
       sq_setreleasehook(vm, -1, ImplaceFreeReleaseHook<Func>);
 
       sq_newclosure(vm, func_thunk, 1);
@@ -330,7 +304,18 @@ protected:
         return 1;
     }
 
+    static SQInteger CheckedSquirrelCtor(HSQUIRRELVM vm) {
+        SQUserPointer func = nullptr;
+        sq_getuserpointer(vm, -1, &func);
+        sq_poptop(vm); // func counts its arguments with sq_gettop
+        if (!ClassType<C>::CanConstruct(vm, 1))
+            return ClassType<C>::ThrowCannotConstruct(vm, 1);
+        return reinterpret_cast<SQFUNCTION>(func)(vm);
+    }
+
     static SQInteger ClassCloned(HSQUIRRELVM vm) {
+        if (!ClassType<C>::IsClassInstance(vm, 2))
+            return sq_throwerror(vm, ClassType<C>::InstanceError(vm, 2).c_str());
         Sqrat::Var<const C*> other(vm, 2);
         return ClassType<C>::CopyFunc(vm)(vm, 1, other.value);
     }
@@ -417,14 +402,9 @@ protected:
         sq_pop(vm, 1);
     }
 
+    // Through SquirrelCtor, so that each constructor checks this
     Class& BindConstructor(SQFUNCTION method, SQInteger nParams) {
-        sq_pushobject(vm, ClassType<C>::getClassData(vm)->classObj); //-V522
-        sq_pushstring(vm, "constructor", 11);
-        sq_newclosure(vm, method, 0);
-        sq_setparamscheck(vm, nParams+1, NULL);
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_newslot(vm, -3, false)));
-        sq_pop(vm, 1);
-        return *this;
+        return SquirrelCtor(method, nParams + 1);
     }
 
 public:
@@ -450,11 +430,14 @@ public:
         return BindConstructor(A::template iNew<Arg...>, sizeof...(Arg));
     }
 
+    // The constructor checks this before it calls func, so func can build in it right away. A
+    // check_signature of this in func fails: this has no native object yet.
     Class& SquirrelCtor(SQFUNCTION func, SQInteger nparamscheck=0, const char *typemask=nullptr,
                         const char *docstring=nullptr) {
         sq_pushobject(vm, ClassType<C>::getClassData(vm)->classObj); //-V522
         sq_pushstring(vm, "constructor", 11);
-        sq_newclosure(vm, func, 0);
+        sq_pushuserpointer(vm, reinterpret_cast<SQUserPointer>(func));
+        sq_newclosure(vm, &CheckedSquirrelCtor, 1);
         sq_setparamscheck(vm, nparamscheck, typemask);
         if (docstring)
             SQRAT_VERIFY(SQ_SUCCEEDED(sq_setnativeclosuredocstring(vm, -1, docstring)));
@@ -474,6 +457,8 @@ public:
 /// \remarks
 /// Classes in Squirrel are single-inheritance only, and as such Sqrat only allows for single inheritance as well.
 /// You MUST bind the base class fully before constructing a derived class.
+/// If the base uses inline userdata, C must fit inline userdata too, and the base must be at offset 0 of C
+/// (native fields of the base use offsets from the start of the object).
 template<class C, class B, class A = DefaultAllocator<C> >
 class DerivedClass : public Class<C, A>
 {
@@ -513,11 +498,28 @@ public:
             SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(v, -1, &classObj)));
             sq_addref(v, &classObj); // must addref before the pop!
             sq_pop(v, 1);
+            if (sq_obj_getsize(&bd->classObj) > 0)
+                InheritInlineUserdata(cd);
             InitDerivedClass(cd, bd);
         }
     }
 
 protected:
+
+    // SQClass copies the inline size of the base, which is too small for C
+    void InheritInlineUserdata([[maybe_unused]] ClassData<C>* cd) {
+        if constexpr (sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
+            alignas(C) char buf[sizeof(C)] = {};
+            [[maybe_unused]] C* probe = reinterpret_cast<C*>(buf);
+            SQRAT_ASSERTF(static_cast<void*>(static_cast<B*>(probe)) == static_cast<void*>(probe),
+                "%s: the base must be at offset 0, its native fields use offsets in the inline userdata",
+                cd->className.c_str());
+            this->UseInlineUserdata();
+        } else {
+            SQRAT_ASSERTF(0, "%s: a class derived from a base with inline userdata must fit inline userdata too",
+                cd->className.c_str());
+        }
+    }
 
     void InitDerivedClass(ClassData<C>* cd, ClassData<B>* bd) {
         // push the class

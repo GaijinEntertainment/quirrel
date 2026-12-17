@@ -12,8 +12,7 @@ Returns the bool itself.
 ## Notes
 
 Takes no arguments. `clone` is a keyword, so `true.clone()` never parses; see
-[`types.Integer.clone`](sym:types.Integer.clone) for the operator and
-computed-index alternatives.
+[`types.Integer.clone`](sym:types.Integer.clone) for the alternatives.
 
 ## Example
 

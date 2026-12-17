@@ -519,7 +519,6 @@ static SQInteger obj_type_method_weakref(HSQUIRRELVM v)
 
 static SQInteger obj_clear(HSQUIRRELVM v)
 {
-    SQ_CHECK_IMMUTABLE_SELF;
     return SQ_SUCCEEDED(sq_clear(v,-1)) ? 1 : SQ_ERROR;
 }
 
@@ -873,7 +872,7 @@ static SQInteger array_to_table(HSQUIRRELVM v)
     SQObject &o = stack_get(v, 1);
     SQArray *arr = _array(o);
     SQInteger count = arr->Size();
-    SQTable *result = SQTable::Create(_ss(v), count ? count + 1 : 0);
+    SQTable *result = SQTable::Create(_ss(v), count);
 
     if (count == 0)
     {
@@ -942,7 +941,7 @@ static SQInteger table_map(HSQUIRRELVM v)
 {
     SQObject &o = stack_get(v, 1);
     SQInteger count = _table(o)->CountUsed();
-    SQObjectPtr ret(SQTable::Create(_ss(v), count ? count + 1 : 0));
+    SQObjectPtr ret(SQTable::Create(_ss(v), count));
     if(SQ_FAILED(__map_table(_table(ret), _table(o), v)))
         return SQ_ERROR;
     v->Push(ret);
@@ -1089,10 +1088,8 @@ static SQInteger array_append(HSQUIRRELVM v)
 
     SQArray *arr = _array(stack_get(v, 1));
     SQInteger nitems = sq_gettop(v)-1;
-    SQInteger offs = arr->Size();
-    arr->Resize(offs + nitems);
     for (SQInteger i=0; i<nitems; ++i)
-        arr->Set(offs+i, stack_get(v, 2+i));
+        arr->Append(stack_get(v, 2+i));
 
     v->Push(stack_get(v, 1));
     return 1;
@@ -1120,15 +1117,11 @@ static SQInteger array_extend(HSQUIRRELVM v)
 
 static SQInteger array_reverse(HSQUIRRELVM v)
 {
-    SQ_CHECK_IMMUTABLE_SELF;
-
     return SQ_SUCCEEDED(sq_arrayreverse(v,-1)) ? 1 : SQ_ERROR;
 }
 
 static SQInteger array_pop(HSQUIRRELVM v)
 {
-    SQ_CHECK_IMMUTABLE_SELF;
-
     return SQ_SUCCEEDED(sq_arraypop(v,1,SQTrue))?1:SQ_ERROR;
 }
 
@@ -1585,6 +1578,18 @@ static SQInteger array_sort(HSQUIRRELVM v)
     return 1;
 }
 
+static bool _sortby_key_type_allowed(const SQObjectPtr &key)
+{
+    switch (sq_type(key)) {
+        case OT_NULL: case OT_BOOL: case OT_INTEGER: case OT_FLOAT: case OT_STRING:
+            return true;
+        case OT_INSTANCE:
+            return !sq_isnull(_instance(key)->_class->_metamethods[MT_CMP]);
+        default:
+            return false;
+    }
+}
+
 template <bool Desc>
 static SQInteger array_sortby(HSQUIRRELVM v)
 {
@@ -1594,7 +1599,8 @@ static SQInteger array_sortby(HSQUIRRELVM v)
     SQInteger n = arr->Size();
     if (n > 1) {
         const SQObjectPtr keyfn = stack_get(v, 2);
-        SQInteger nArgs = get_allowed_args_count(keyfn, 4);
+        bool keyIsField = sq_isstring(keyfn);
+        SQInteger nArgs = keyIsField ? 0 : get_allowed_args_count(keyfn, 4);
         SQPreparedCall cb(v, keyfn, nArgs, SQ_BASELIB_INVOKE_CB_ERR_HANDLER);
         // one block, no merge buffer: no allocation
         // metamethod: no stack growth for key calls
@@ -1616,18 +1622,33 @@ static SQInteger array_sortby(HSQUIRRELVM v)
                 perm->_values[i] = SQObjectPtr(i);
         }
         for (SQInteger i = 0; i < n; i++) {
-            SQObjectPtr *args = cb.Args();
-            args[0].Null();
-            if (nArgs >= 2)
-                args[1] = SQObjectPtr(_realval(arr->_values[i]));
-            if (nArgs >= 3)
-                args[2] = SQObjectPtr(i);
-            if (nArgs >= 4)
-                args[3] = o;
             SQObjectPtr key;
-            bool callRes = cb.Call(key);
-            if (!callRes)
+            if (keyIsField) {
+                SQInteger status = v->GetImpl(SQObjectPtr(_realval(arr->_values[i])), keyfn, key, GET_FLAG_NO_TYPE_METHODS);
+                if (status == SLOT_STATUS_ERROR)
+                    return SQ_ERROR;
+                if (status != SLOT_STATUS_OK) {
+                    v->Raise_Error("element %d has no slot '%s'", int(i), _stringval(keyfn));
+                    return SQ_ERROR;
+                }
+            }
+            else {
+                SQObjectPtr *args = cb.Args();
+                args[0].Null();
+                if (nArgs >= 2)
+                    args[1] = SQObjectPtr(_realval(arr->_values[i]));
+                if (nArgs >= 3)
+                    args[2] = SQObjectPtr(i);
+                if (nArgs >= 4)
+                    args[3] = o;
+                if (!cb.Call(key))
+                    return SQ_ERROR;
+            }
+            if (!_sortby_key_type_allowed(key)) {
+                v->Raise_Error("key of element %d has invalid type '%s'; expected null, bool, integer, float, string or instance with _cmp",
+                               int(i), GetTypeName(key));
                 return SQ_ERROR;
+            }
             if (arr->Size() != n)
                 return sq_throwerror(v, "array resized during sort operation");
             (onStack ? v->_stack._vals[base + i] : keys->_values[i]) = std::move(key); //-V522
@@ -1717,9 +1738,9 @@ const SQRegFunction SQSharedState::_array_default_type_methods_funcz[]={
     {"resize",array_resize,-2, "an"},
     {"reverse",array_reverse,1, "a"},
     {"sort",array_sort<false>,-1, "ac"},
-    {"sortby",array_sortby<false>,2, "ac"},
+    {"sortby",array_sortby<false>,2, "ac|s"},
     {"sort_reversed",array_sort<true>,-1, "ac"},
-    {"sortby_reversed",array_sortby<true>,2, "ac"},
+    {"sortby_reversed",array_sortby<true>,2, "ac|s"},
     {"slice",array_slice,-1, "ann", NULL, false, true},
     {"weakref",obj_type_method_weakref,1, NULL, NULL, false, true},
     {"tostring",default_type_method_tostring,1, ".", NULL, false, true},
@@ -1835,105 +1856,91 @@ static char* replace_all(SQAllocContext allocctx, char *s, SQInteger &buf_len, S
     return s;
 }
 
-static char* replace_substring_internal(SQAllocContext allocctx, char *s, SQInteger &buf_len, SQInteger &len,
-    int pos, SQInteger len_from, const char *to, SQInteger len_to)
+static const SQObjectPtr *subst_value(HSQUIRRELVM v, const char *key, SQInteger len, SQInteger top, SQObjectPtr &slot)
 {
-    SQInteger d_size = len_to - len_from;
-    if (d_size > 0) {
-        s = (char*)sq_realloc(allocctx, s, buf_len * sizeof(char), (buf_len + d_size) * sizeof(char));
-        buf_len += d_size;
+    SQInteger index = 0;
+    for (SQInteger i = 0; i < len; ++i) {
+        if (key[i] < '0' || key[i] > '9') {
+            index = top;
+            break;
+        }
+        index = index * 10 + (key[i] - '0');
+        if (index >= top - 1)
+            break;
     }
-    if (d_size != 0)
-        memmove(s + pos + len_to, s + pos + len_from, (len - pos - len_from) * sizeof(char));
-    memcpy(s + pos, to, len_to * sizeof(char));
-    len += d_size;
+    if (index < top - 1)
+        return &stack_get(v, index + 2);
 
-    return s;
+    for (SQInteger i = 2; i <= top; ++i) {
+        const SQObjectPtr &arg = stack_get(v, i);
+        if (sq_istable(arg) && _table(arg)->GetStr(key, len, slot))
+            return &slot;
+    }
+    return nullptr;
 }
-
 
 static SQInteger string_substitute(HSQUIRRELVM v)
 {
-    SQAllocContext allocctx = _ss(v)->_alloc_ctx;
     const char *fmt;
     SQInteger len;
     sq_getstringandsize(v, 1, &fmt, &len);
-    SQInteger buf_len = len;
-    char *s = (char *)sq_malloc(allocctx, len*sizeof(char));
-    memcpy(s, fmt, len * sizeof(char));
-
-    SQInteger top = sq_gettop(v);
-
-    for (int i = 0; i < int(len) - 2; i++)
-        if (s[i] == '{') {
-            int depth = 0;
-            for (int j = i + 1; j < len; j++) {
-                if (s[j] == '}') {
-                    depth--;
-                    if (depth < 0) {
-                        if (i + 1 == j)
-                          break;
-
-                        int index = 0;
-                        for (int k = i + 1; k < j; k++)
-                            if (s[k] >= '0' && s[k] <= '9')
-                                index = index * 10 + s[k] - '0';
-                            else {
-                                index = -1;
-                                break;
-                            }
-
-                        if (index >= 0) {
-                            index += 2;
-                            if (index <= top) {
-                                SQObjectPtr &val = stack_get(v, index);
-                                SQObjectPtr valStr;
-                                if (v->ToString(val, valStr)) {
-                                    int delta = (int)_string(valStr)->_len - (j + 1 - i);
-                                    s = replace_substring_internal(allocctx, s, buf_len, len, i, j + 1 - i,
-                                        _stringval(valStr), _string(valStr)->_len);
-                                    i = j + delta;
-                                    break;
-                                }
-                                else {
-                                    sq_free(allocctx, s, buf_len * sizeof(char));
-                                    return sq_throwerror(v, "subst: Failed to convert value to string");
-                                }
-                            }
-                        }
-
-                        for (int idx = 2; idx <= top; idx++) {
-                            SQObjectPtr &arg = stack_get(v, idx);
-                            if (sq_type(arg) == OT_TABLE) {
-                                SQTable *table = _table(arg);
-                                SQObjectPtr val;
-                                SQObjectPtr valStr;
-                                if (table->GetStr(s + i + 1, j - i - 1, val)) {
-                                    if (v->ToString(val, valStr)) {
-                                        int delta = (int)_string(valStr)->_len - (j + 1 - i);
-                                        s = replace_substring_internal(allocctx, s, buf_len, len, i, j + 1 - i,
-                                            _stringval(valStr), _string(valStr)->_len);
-                                        i = j + delta;
-                                        break;
-                                    }
-                                    else {
-                                        sq_free(allocctx, s, buf_len * sizeof(char));
-                                        return sq_throwerror(v, "subst: Failed to convert value to string");
-                                    }
-                                }
-                            }
-                        }
-
-                        break; // depth < 0
-                    }
-                }
-                else if (s[j] == '{')
-                  depth++;
-            }
+    const SQInteger top = sq_gettop(v);
+    char local[128];
+    sqvector<char, size_t> heap(_ss(v)->_alloc_ctx);
+    char *out = local;
+    size_t used = 0;
+    auto append = [&](const char *s, size_t n) {
+        const size_t required = used + n;
+        if (SQ_UNLIKELY(required > sizeof(local) && required > heap.capacity())) {
+            const bool first = out == local;
+            heap.reserve(required + required / 2);
+            if (first)
+                memcpy(heap._vals, local, used);
+            out = heap._vals;
         }
+        memcpy(out + used, s, n);
+        used = required;
+    };
 
-    sq_pushstring(v, s, len);
-    sq_free(allocctx, s, buf_len * sizeof(char));
+    SQInteger start = 0;
+    for (SQInteger i = 0; i < len - 2; ++i) {
+        if (fmt[i] != '{')
+            continue;
+        SQInteger j = i + 1;
+        SQInteger depth = 0;
+        for (; j < len; ++j) {
+            if (fmt[j] == '}' && --depth < 0)
+                break;
+            if (fmt[j] == '{')
+                ++depth;
+        }
+        if (j == len || j == i + 1)
+            continue;
+
+        SQObjectPtr slot, str;
+        const SQObjectPtr *value = subst_value(v, fmt + i + 1, j - i - 1, top, slot);
+        if (!value)
+            continue;
+        if (i > start)
+            append(fmt + start, i - start);
+        if (sq_isinteger(*value)) {
+            const SQIntegerString digits(_integer(*value));
+            append(digits.data(), digits.size());
+        }
+        else {
+            if (!sq_isstring(*value)) {
+                if (!v->ToString(*value, str))
+                    return sq_throwerror(v, "subst: Failed to convert value to string");
+                value = &str;
+            }
+            append(_stringval(*value), _string(*value)->_len);
+        }
+        i = j;
+        start = j + 1;
+    }
+    if (start < len)
+        append(fmt + start, len - start);
+    sq_pushstring(v, out, used);
     return 1;
 }
 
@@ -2029,6 +2036,11 @@ static SQInteger string_join(HSQUIRRELVM v)
 
     res_len += sep_len * (strings.size()-1);
 
+    if (res_len == 0) {
+        sq_pushstring(v, "", 0);
+        return 1;
+    }
+
     sqvector<char> res(_ss(v)->_alloc_ctx);
     res.resize(res_len);
     SQInteger out_pos = buf_concat(res, strings, sep, sep_len);
@@ -2058,6 +2070,11 @@ static SQInteger string_concat(HSQUIRRELVM v)
         if (!v->ToString(stack_get(v, i+2), strings[i]))
             return sq_throwerror(v, "Failed to convert array item to string");
         res_len += _string(strings[i])->_len;
+    }
+
+    if (res_len == 0) {
+        sq_pushstring(v, "", 0);
+        return 1;
     }
 
     sqvector<char> res(_ss(v)->_alloc_ctx);

@@ -33,6 +33,8 @@ SQTable::SQTable(SQSharedState *ss,SQInteger nInitialSize)
     : _classTypeId(0)
 {
     INIT_CHAIN();
+    if (nInitialSize > MaxNodes())
+        nInitialSize = 0;
     SQInteger pow2size=MINPOWER2;
     while(nInitialSize>pow2size)pow2size=pow2size<<1;
     AllocNodes(pow2size);
@@ -42,11 +44,10 @@ SQTable::SQTable(SQSharedState *ss,SQInteger nInitialSize)
 
 void SQTable::Remove(const SQObjectPtr &key)
 {
-    _HashNode *n = _Get(key, HashObj(key) & _numofnodes_minus_one);
+    _HashNode *n = _Get(key);
     if (n) {
         n->val.Null();
-        n->key.Null();
-        n->key._type = OT_FREE_TABLE_SLOT;
+        n->key.SetFree();
         VT_CLEAR_SINGLE(n);
         _usednodes--;
         Rehash(false);
@@ -57,35 +58,31 @@ void SQTable::Remove(const SQObjectPtr &key)
 void SQTable::AllocNodes(SQInteger nSize)
 {
     assert((nSize & (nSize-1)) == 0); // pow2
+    if (nSize > MaxNodes())
+        abort();
     _HashNode *nodes=(_HashNode *)SQ_MALLOC(_sharedstate->_alloc_ctx, sizeof(_HashNode)*nSize);
     _numofnodes_minus_one=(uint32_t)(nSize-1);
     _nodes=nodes;
-    _firstfree=&_nodes[_numofnodes_minus_one];
+    _freeSearchTop = _nodes + AllocatedNodes();
     for (_HashNode *i = nodes, *e = i + nSize; i != e; i++)
         new (i) _HashNode;
 }
 
 void SQTable::Rehash(bool force)
 {
-    SQInteger oldsize=_numofnodes_minus_one+1;
-    //prevent problems with the integer division
-    if (oldsize < MINPOWER2) oldsize = MINPOWER2;
+    const SQInteger oldsize = AllocatedNodes();
     _HashNode *nold=_nodes;
-    SQInteger nelems=CountUsed();
-    if (nelems >= oldsize - oldsize/4)  /* using more than 3/4? */
-        AllocNodes(oldsize*2);
-    else if (nelems < oldsize/4 &&  /* less than 1/4? */
-        oldsize > MINPOWER2)
+    if (force)
+        AllocNodes(CountUsed() >= oldsize - oldsize/4 ? oldsize*2 : oldsize);
+    else if (CountUsed() < oldsize/4)
         AllocNodes(oldsize/2);
-    else if (force)
-        AllocNodes(oldsize*2);
     else
         return;
     _usednodes = 0;
     for (SQInteger i=0; i<oldsize; i++) {
         _HashNode *old = nold+i;
-        if (!(sq_type(old->key) & OT_FREE_TABLE_SLOT))
-            NewSlot(old->key,old->val  VT_REF(old));
+        if (!old->key.IsFree())
+            Insert(HashObj(old->key.Obj()), old->key, old->val VT_REF(old));
     }
     for(SQInteger k=0;k<oldsize;k++)
         nold[k].~_HashNode();
@@ -102,12 +99,12 @@ SQTable *SQTable::CopyForSpread(SQObjectFlags addedFlags)
     SQTable *nt = CopyNodes();
     _HashNode *dst = nt->_nodes;
     for (_HashNode *dstE = dst + nt->_numofnodes_minus_one + 1; dst != dstE; dst++) {
-        if (sq_type(dst->key) & OT_FREE_TABLE_SLOT)
+        if (dst->key.IsFree())
             continue;
         if (sq_type(dst->val) == OT_WEAKREF)
             dst->val = _realval(dst->val);
         if (addedFlags) {
-            dst->key._flags |= addedFlags;
+            dst->key.AddFlags(addedFlags);
             dst->val._flags |= addedFlags;
         }
     }
@@ -118,24 +115,18 @@ SQTable *SQTable::CopyNodes()
 {
     const uint32_t cnt = _numofnodes_minus_one+1;
     SQTable *__restrict nt=Create(_opt_ss(this), cnt);
-    _HashNode *__restrict basesrc = _nodes;
-    _HashNode *__restrict basedst = nt->_nodes;
     _HashNode *__restrict src = _nodes;
     _HashNode *__restrict dst = nt->_nodes;
     for(_HashNode *__restrict srcE=src + cnt; src != srcE; src++, dst++) {
-        dst->key = src->key;
+        dst->key.Set(src->key);
+        dst->key._link = src->key._link;
         dst->val = src->val;
         VT_COPY_SINGLE(src, dst);
-        VT_TRACE_SINGLE(dst, dst->val, _ss(this)->_root_vm);
-        if(src->next) {
-            assert(src->next > basesrc);
-            dst->next = basedst + (src->next - basesrc);
-            assert(dst != dst->next);
-        }
+        VT_TRACE_SINGLE(dst, _ss(this)->_root_vm);
     }
-    assert(_firstfree >= basesrc);
-    assert(_firstfree != NULL);
-    nt->_firstfree = basedst + (_firstfree - basesrc);
+    assert(_freeSearchTop >= _nodes);
+    assert(_freeSearchTop != NULL);
+    nt->_freeSearchTop = nt->_nodes + (_freeSearchTop - _nodes);
     nt->_usednodes = _usednodes;
     nt->_classTypeId = _classTypeId;
     return nt;
@@ -182,84 +173,84 @@ VarTrace * SQTable::GetVarTracePtr(const SQObjectPtr &key)
 #endif
 
 
-bool SQTable::NewSlot(const SQObjectPtr &__restrict key,const SQObjectPtr &__restrict val  VT_DECL_ARG)
+SQTable::_HashNode *SQTable::FindFreeNode()
 {
-    SQHash h = HashObj(key) & _numofnodes_minus_one;
-    _HashNode *n = _Get(key, h);
-    if (n) {
+    while (_freeSearchTop > _nodes) {
+        --_freeSearchTop;
+        if (_freeSearchTop->key.IsFree() && _freeSearchTop->key._link == UINT32_MAX)
+            return _freeSearchTop;
+    }
+    return NULL;
+}
+
+void SQTable::UpdateClassTypeId(const _HashNode *node)
+{
+    if (node->key.IsString() && (_numofnodes_minus_one < (1<<TBL_CLASS_TYPE_MEMBER_BITS))) {
+        if (_classTypeId != 0 || _usednodes==0) {
+            uint8_t insertPos = node - _nodes;
+            _classTypeId = class_type_hash_update_1(_classTypeId ? _classTypeId : CLASS_TYPE_HASH_INIT, insertPos);
+
+            uint32_t strIdBits = uint32_t( (uintptr_t(_string(node->key)) >> 3) & 0xFFFFFFFF );
+            _classTypeId = class_type_hash_update_4(_classTypeId, strIdBits);
+        }
+    } else {
+        _classTypeId = 0;
+    }
+}
+
+bool SQTable::NewSlot(const SQObject &__restrict key,const SQObjectPtr &__restrict val  VT_DECL_ARG)
+{
+    const SQHash hash = HashObj(key);
+    if (_HashNode *n = _Get(key, hash & _numofnodes_minus_one)) {
         n->val = val;
         VT_CODE(if (var_trace_arg) n->varTrace = *var_trace_arg);
-        VT_TRACE_SINGLE(n, val, _ss(this)->_root_vm);
+        VT_TRACE_SINGLE(n, _ss(this)->_root_vm);
         return false;
     }
-    _HashNode *mp = &_nodes[h];
-    n = mp;
+    return Insert(hash, key, val VT_CODE(VT_COMMA var_trace_arg));
+}
 
-    //key not found I'll insert it
-    //main pos is not free
+template <typename Key>
+bool SQTable::Insert(SQHash hash, const Key &key, const SQObjectPtr &__restrict val VT_DECL_ARG)
+{
+    _HashNode *mp = &_nodes[hash & _numofnodes_minus_one];
 
-    if(!(sq_type(mp->key) & OT_FREE_TABLE_SLOT)) {
-        n = _firstfree;  /* get a free place */
-        SQHash mph = HashObj(mp->key) & _numofnodes_minus_one;
-        _HashNode *othern;  /* main position of colliding node */
-
-        if (mp > n && (othern = &_nodes[mph]) != mp){
-            /* yes; move colliding node into free position */
-            while (othern->next != mp){
-                assert(othern->next != NULL);
-                othern = othern->next;  /* find previous */
+    if (!mp->key.IsFree()) {
+        _HashNode *n = FindFreeNode();
+        if (!n) {
+            Rehash(true);
+            return Insert(hash, key, val VT_CODE(VT_COMMA var_trace_arg));
+        }
+        _HashNode *home = &_nodes[HashObj(mp->key.Obj()) & _numofnodes_minus_one];
+        const uint32_t freeIndex = uint32_t(n - _nodes);
+        n->key._link = mp->key._link;
+        if (mp > n && home != mp) {
+            _HashNode *prev = home;
+            while (_NextInChain(prev) != mp) {
+                prev = _NextInChain(prev);
+                assert(prev);
             }
-            othern->next = n;  /* redo the chain with `n' in place of `mp' */
-            n->key = mp->key;
-            n->val = mp->val;/* copy colliding node into free pos. (mp->next also goes) */
-            n->next = mp->next;
+            prev->key._link = freeIndex;
+            n->key.Set(mp->key);
+            n->val = mp->val;
             VT_COPY_SINGLE(mp, n);
-            mp->key.Null();
-            mp->key._type = OT_FREE_TABLE_SLOT;
             mp->val.Null();
             VT_CLEAR_SINGLE(mp);
-            mp->next = NULL;  /* now `mp' is free */
+            mp->key._link = UINT32_MAX;
         }
         else{
-            /* new node will go into free position */
-            n->next = mp->next;  /* chain new position */
-            mp->next = n;
+            mp->key._link = freeIndex;
             mp = n;
         }
     }
-    mp->key = key;
+    mp->key.Set(key);
+    mp->val = val;
+    VT_CODE(if (var_trace_arg) mp->varTrace = *var_trace_arg);
 
-    for (;;) {  /* correct `firstfree' */
-        if ((sq_type(_firstfree->key) & OT_FREE_TABLE_SLOT) && _firstfree->next == NULL) {
-            mp->val = val;
-            VT_CODE(if (var_trace_arg) mp->varTrace = *var_trace_arg);
-            VT_TRACE_SINGLE(mp, val, _ss(this)->_root_vm);
-
-            // update class type id
-            if (sq_isstring(key) && (_numofnodes_minus_one < (1<<TBL_CLASS_TYPE_MEMBER_BITS))) {
-                if (_classTypeId != 0 || _usednodes==0) {
-                    uint8_t insertPos = mp - _nodes;
-                    _classTypeId = class_type_hash_update_1(_classTypeId ? _classTypeId : CLASS_TYPE_HASH_INIT, insertPos);
-
-                    // Use SQString address as identifier, strings are unique, immutable and strored in a table.
-                    // That means that all script strings share the same reference to SQString.
-                    // 32 provides more than realistic address range.
-                    uint32_t strIdBits = uint32_t( (uintptr_t(_string(key)) >> 3) & 0xFFFFFFFF );
-                    _classTypeId = class_type_hash_update_4(_classTypeId, strIdBits);
-                }
-            } else {
-                _classTypeId = 0;
-            }
-
-            ++_usednodes;
-
-            return true;  /* OK; table still has a free place */
-        }
-        else if (_firstfree == _nodes) break;  /* cannot decrement from here */
-        else (_firstfree)--;
-    }
-    Rehash(true);
-    return NewSlot(key, val  VT_CODE(VT_COMMA var_trace_arg));
+    VT_TRACE_SINGLE(mp, _ss(this)->_root_vm);
+    UpdateClassTypeId(mp);
+    ++_usednodes;
+    return true;
 }
 
 SQInteger SQTable::Next(bool getweakrefs,const SQObjectPtr &__restrict refpos, SQObjectPtr &__restrict outkey, SQObjectPtr &__restrict outval)
@@ -271,10 +262,10 @@ SQInteger SQTable::Next(bool getweakrefs,const SQObjectPtr &__restrict refpos, S
 #else
         uint32_t randomizedIdx = idx;
 #endif
-        if(!(sq_type(_nodes[randomizedIdx].key) & OT_FREE_TABLE_SLOT)) {
+        if(!_nodes[randomizedIdx].key.IsFree()) {
             //first found
             _HashNode &n = _nodes[randomizedIdx];
-            outkey = n.key;
+            outkey = n.key.Obj();
             outval = getweakrefs?(SQObject)n.val:_realval(n.val);
             //return idx for the next iteration
             return ++idx;
@@ -291,7 +282,7 @@ bool SQTable::Set(const SQObjectPtr &key, const SQObjectPtr &val)
     _HashNode *n = _Get(key);
     if (n) {
         n->val = val;
-        VT_TRACE_SINGLE(n, val, _ss(this)->_root_vm);
+        VT_TRACE_SINGLE(n, _ss(this)->_root_vm);
         return true;
     }
     return false;
@@ -300,10 +291,9 @@ bool SQTable::Set(const SQObjectPtr &key, const SQObjectPtr &val)
 void SQTable::_ClearNodes()
 {
     for (_HashNode *__restrict i = _nodes, *e = i + _numofnodes_minus_one; i <= e; i++) {
-      i->key.Null();
-      i->key._type = OT_FREE_TABLE_SLOT;
+      i->key.SetFree();
       i->val.Null();
-      i->next = NULL;
+      i->key._link = UINT32_MAX;
       VT_CLEAR_SINGLE(i);
     }
 }
@@ -318,10 +308,9 @@ void SQTable::Clear(SQBool rehash)
     _ClearNodes();
     _usednodes = 0;
     _classTypeId = 0;
+    _freeSearchTop = _nodes + AllocatedNodes();
     if (rehash)
-      Rehash(true);
-    else
-      _firstfree=&_nodes[_numofnodes_minus_one];
+        Rehash(false);
 }
 
 bool SQTable::IsBinaryEqual(SQTable *o)
@@ -333,5 +322,12 @@ bool SQTable::IsBinaryEqual(SQTable *o)
     if (o->_usednodes == 0)
         return true;
 
-    return memcmp(_nodes, o->_nodes, sizeof(_HashNode) * (_numofnodes_minus_one + 1)) == 0;
+    for (uint32_t i = 0; i <= _numofnodes_minus_one; ++i) {
+        const _HashNode &a = _nodes[i], &b = o->_nodes[i];
+        if (a.key._typeAndFlags != b.key._typeAndFlags || a.key._link != b.key._link || _rawval(a.key) != _rawval(b.key) ||
+            !a.val.IsBinaryEqual(b.val))
+            return false;
+        VT_CODE(if (!a.key.IsFree() && !a.varTrace.IsBinaryEqual(b.varTrace)) return false;)
+    }
+    return true;
 }

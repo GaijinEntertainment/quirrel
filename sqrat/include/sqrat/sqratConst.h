@@ -1,5 +1,5 @@
 // Sqrat: altered version by Gaijin Games KFT
-// SqratConst: Constant and Enumeration Binding
+// SqratConst: Const Table Binding
 //
 
 //
@@ -32,55 +32,27 @@
 #include <squirrel.h>
 #include <string.h>
 
-#include "sqratObject.h"
+#include "sqratTable.h"
 
 namespace Sqrat {
 
-class Enumeration : public Object {
+class ConstTable : public TableBase {
 public:
-    Enumeration(HSQUIRRELVM v, bool createTable = true) : Object(v) {
-        if(createTable) {
-            sq_newtable(vm);
-            SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm,-1,&obj)));
-            sq_addref(vm, &obj);
-            sq_pop(vm,1);
-        }
-    }
-
-    template <typename T, SQRAT_STD::enable_if_t<SQRAT_STD::is_arithmetic_v<T> || SQRAT_STD::is_enum_v<T>, int> = 0>
-    Enumeration& Const(const char* name, T val) {
-        BindValue<T>(name, strlen(name), val, false);
-        return *this;
-    }
-
-    Enumeration& Const(const char* name, const char* val) {
-        BindValue<const char*>(name, strlen(name), val, false);
-        return *this;
-    }
-};
-
-
-class ConstTable : public Enumeration {
-public:
-    ConstTable(HSQUIRRELVM v) : Enumeration(v, false) {
+    ConstTable(HSQUIRRELVM v) : TableBase(v) {
         sq_pushconsttable(vm);
         SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm,-1, &obj)));
         sq_addref(v, &obj);
         sq_pop(v, 1);
     }
 
-    template <typename T>
+    template <typename T, SQRAT_STD::enable_if_t<SQRAT_STD::is_arithmetic_v<T> || SQRAT_STD::is_enum_v<T>, int> = 0>
     ConstTable& Const(const char* name, T val) {
-        Enumeration::Const(name, val);
+        BindValue<T>(name, strlen(name), val, false);
         return *this;
     }
 
-    ConstTable& Enum(const char* name, Enumeration& en) {
-        sq_pushobject(vm, GetObject());
-        sq_pushstring(vm, name, -1);
-        sq_pushobject(vm, en.GetObject());
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_newslot(vm, -3, false)));
-        sq_pop(vm,1); // pop table
+    ConstTable& Const(const char* name, const char* val) {
+        BindValue<const char*>(name, strlen(name), val, false);
         return *this;
     }
 };

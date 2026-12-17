@@ -122,7 +122,7 @@ template<class T, class>
 struct Var {
 
     using ClassT = ClassType<SQRAT_STD::remove_const_t<T>>;
-    T value; ///< The actual value of get operations
+    T value{}; ///< The actual value of get operations; stays value-initialized when idx is not a T instance
 
     /// Attempts to get the value off the stack at idx as the given type
     Var(HSQUIRRELVM vm, SQInteger idx) { //-V1077
@@ -134,10 +134,7 @@ struct Var {
 
     /// Called by Sqrat::PushVar to put a class object on the stack
     static void push(HSQUIRRELVM vm, const T& value) {
-        if (ClassT::hasClassData(vm))
-            ClassT::PushInstanceCopy(vm, value);
-        else
-            SQRAT_ASSERTF(0, "Class/typename was not bound");
+        ClassT::PushInstanceCopy(vm, value);
     }
 
     static const char * getVarTypeName() { return ClassT::ClassName().c_str(); }
@@ -153,14 +150,10 @@ struct Var {
   SQRAT_FORWARD_VAR_SPECIALIZATIONS
 #endif
 
-// Var<T> trait to find-out whether value can be used after Var has been
-// destroyed. If Var has user-provided destructor it likely controls value
-// lifetime
-template<typename T>
-struct VarControlsValueLifeTime
-{
-  enum {value = 0};
-};
+// True when the value of Var<T> points into a VM object: it is valid only while the source of
+// the Var (a stack slot or a handle) holds that object
+template <class T>
+inline constexpr bool var_is_view_v = false;
 
 template<class Callable> SQFUNCTION SqGlobalThunk();
 
@@ -171,7 +164,7 @@ struct Var<Func, SQRAT_STD::enable_if_t<is_callable_v<Func>>>
   {
     SQFUNCTION funcThunk = SqGlobalThunk<Func>();
     SQUserPointer funcPtr = sq_newuserdata(vm, sizeof(Func));
-    new (funcPtr) Func(value);
+    Sqrat::construct_at(static_cast<Func*>(funcPtr), value);
     sq_setreleasehook(vm, -1, ImplaceFreeReleaseHook<Func>);
     sq_newclosure(vm, funcThunk, 1);
   }
@@ -207,15 +200,10 @@ public:
 
     /// Called by Sqrat::PushVarR to put a class object on the stack
     static void push(HSQUIRRELVM vm, T& value) {
-        if (ClassT::hasClassData(vm))
-        {
-          if constexpr (SQRAT_STD::is_const_v<T>)
+        if constexpr (SQRAT_STD::is_const_v<T>)
             ClassT::PushInstanceCopy(vm, value);
-          else
-            ClassT::PushNativeInstance(vm, const_cast<SQRAT_STD::remove_const_t<T>*>(&value));
-        }
         else
-            SQRAT_ASSERTF(0, "Class/typename was not bound");
+            ClassT::PushNativeInstance(vm, &value);
     }
 
     static const char * getVarTypeName() { return ClassT::ClassName().c_str(); }
@@ -241,38 +229,13 @@ struct Var<T*, SQRAT_STD::enable_if_t<!is_callable_v<T*>>> {
 
     /// Called by Sqrat::PushVar to put a class object on the stack
     static void push(HSQUIRRELVM vm, T* value) {
-        if (ClassT::hasClassData(vm))
-          ClassT::PushNativeInstance(vm, const_cast<SQRAT_STD::remove_const_t<T>*>(value));
-        else
-          SQRAT_ASSERTF(0, "Class/typename was not bound");
+        ClassT::PushNativeInstance(vm, const_cast<SQRAT_STD::remove_const_t<T>*>(value));
     }
 
     static const char * getVarTypeName() { return ClassT::ClassName().c_str(); }
 
     static bool check_type(HSQUIRRELVM vm, SQInteger idx) {
         return ClassT::IsClassInstance(vm, idx);
-    }
-};
-
-
-/// Used to get (as copies) and push (as references) class instances to and from the stack as a shared_ptr
-template<class T> void PushVarR(HSQUIRRELVM vm, T& value);
-template<class T>
-struct Var<SQRAT_STD::shared_ptr<T> > {
-
-    SQRAT_STD::shared_ptr<T> value; ///< The actual value of get operations
-
-    /// Attempts to get the value off the stack at idx as the given type
-    Var(HSQUIRRELVM vm, SQInteger idx) {
-        if (sq_gettype(vm, idx) != OT_NULL) {
-            Var<T> instance(vm, idx);
-            value.reset(new T(instance.value));
-        }
-    }
-
-    /// Called by Sqrat::PushVar to put a class object on the stack
-    static void push(HSQUIRRELVM vm, const SQRAT_STD::shared_ptr<T>& value) {
-        PushVarR(vm, *value);
     }
 };
 
@@ -302,7 +265,7 @@ struct Var<T, SQRAT_STD::enable_if_t<SQRAT_STD::is_arithmetic_v<T> && !SQRAT_STD
     }
     static const char * getVarTypeName() { return SQRAT_STD::is_integral_v<T> ? "integer" : "float"; }
     static bool check_type(HSQUIRRELVM vm, SQInteger idx) { return sq_gettype(vm, idx) & SQOBJECT_NUMERIC; }
-    static bool check_type(const HSQOBJECT &o) { return o._type & SQOBJECT_NUMERIC; }
+    static bool check_type(const HSQOBJECT &o) { return sq_type(o) & SQOBJECT_NUMERIC; }
 };
 
 // Reference/const-reference forwarder for arithmetic types (including bool)
@@ -337,7 +300,7 @@ struct Var<T, SQRAT_STD::enable_if_t<SQRAT_STD::is_enum_v<T>>> {
     static bool check_type(HSQUIRRELVM vm, SQInteger idx) {
         return sq_gettype(vm, idx) == OT_INTEGER;
     }
-    static bool check_type(const HSQOBJECT &o) { return o._type == OT_INTEGER; }
+    static bool check_type(const HSQOBJECT &o) { return sq_type(o) == OT_INTEGER; }
 };
 
 // Reference/const-reference forwarder for enum types
@@ -394,59 +357,20 @@ struct Var<char*> {
     static bool check_type(HSQUIRRELVM vm, SQInteger idx) { return sq_gettype(vm, idx) == OT_STRING; }
 };
 
-/// Used to get and push strings as char arrays to and from the stack
+/// Gets a string as a pointer into the VM string, and pushes a C string. See var_is_view_v.
 template<>
 struct Var<const char*> {
-private:
-    HSQOBJECT obj = {}; /* hold a reference to the object holding value during the Var struct lifetime*/
-    HSQUIRRELVM v = nullptr;
-
-public:
     const char* value = ""; ///< The actual value of get operations
     SQInteger valueLen = 0;
 
-    /// Attempts to get the value off the stack at idx as a character array
     Var(HSQUIRRELVM vm, SQInteger idx) {
-        v = vm;
-        if (SQ_SUCCEEDED(sq_tostring(vm, idx))) {
-            sq_getstackobj(vm, -1, &obj);
-            sq_getstringandsize(vm, -1, &value, &valueLen);
-            sq_addref(vm, &obj);
-            sq_pop(vm,1);
-        } else {
-            sq_resetobject(&obj);
-        }
+        if (SQ_FAILED(sq_getstringandsize(vm, idx, &value, &valueLen)))
+            SQRAT_ASSERTF(0, FormatTypeError(vm, idx, "string").c_str());
     }
 
-    Var(Var<const char *> const &rhs)
-      : obj(rhs.obj)
-      , v(rhs.v)
-      , value(rhs.value)
-      , valueLen(rhs.valueLen)
-    {
-      sq_addref(v, &obj);
-    }
-
-    Var<const char *> &operator=(Var<const char *> const &rhs)
-    {
-      if (&rhs == this)
-        return *this;
-      if (v && !sq_isnull(obj))
-        sq_release(v, &obj);
-      obj = rhs.obj;
-      v = rhs.v;
-      value = rhs.value;
-      valueLen = rhs.valueLen;
-      sq_addref(v, &obj);
-      return *this;
-    }
-
-    ~Var()
-    {
-        if(v && !sq_isnull(obj)) {
-            sq_release(v, &obj);
-        }
-    }
+    // So that a view cannot outlive its source by a copy
+    Var(const Var &) = delete;
+    Var &operator=(const Var &) = delete;
 
     /// Called by Sqrat::PushVar to put a character array on the stack
     static void push(HSQUIRRELVM vm, const char* value, SQInteger len = -1) {
@@ -457,11 +381,8 @@ public:
     static bool check_type(HSQUIRRELVM vm, SQInteger idx) { return sq_gettype(vm, idx) == OT_STRING; }
 };
 
-template<>
-struct VarControlsValueLifeTime<const char*>
-{
-  enum {value = 1};
-};
+template <>
+inline constexpr bool var_is_view_v<const char *> = true;
 
 /// Used to get and push strings to and from the stack
 template<>
@@ -494,59 +415,25 @@ struct Var<const string&> : Var<string> {
 };
 
 
-/// Used to get and push strings as string_view objects
+/// Gets a string as a view of the VM string, and pushes a string_view. See var_is_view_v.
 template <>
 struct Var<string_view>
 {
-private:
-  HSQOBJECT obj = {}; /* hold a reference to the object holding value during the Var struct lifetime*/
-  HSQUIRRELVM v = nullptr;
-
-public:
   string_view value;
 
   Var(HSQUIRRELVM vm, SQInteger idx)
   {
-    v = vm;
-    if (SQ_SUCCEEDED(sq_tostring(vm, idx))) {
-      sq_getstackobj(vm, -1, &obj);
-      const char *strPtr = nullptr;
-      SQInteger strLen = 0;
-      sq_getstringandsize(vm, -1, &strPtr, &strLen);
-      sq_addref(vm, &obj);
-      sq_pop(vm, 1);
-      value = string_view(strPtr, strLen);
-    } else {
-      sq_resetobject(&obj);
-    }
+    const char *str = nullptr;
+    SQInteger len = 0;
+    if (SQ_SUCCEEDED(sq_getstringandsize(vm, idx, &str, &len)))
+      value = string_view(str, len);
+    else
+      SQRAT_ASSERTF(0, FormatTypeError(vm, idx, "string").c_str());
   }
 
-  ~Var()
-  {
-    if (v && !sq_isnull(obj))
-      sq_release(v, &obj);
-  }
-
-  Var(Var<string_view> const &rhs)
-    : obj(rhs.obj)
-    , v(rhs.v)
-    , value(rhs.value)
-  {
-    sq_addref(v, &obj);
-  }
-
-  Var<string_view> &operator=(Var<string_view> const &rhs)
-  {
-    if (&rhs == this)
-      return *this;
-    if (v && !sq_isnull(obj))
-      sq_release(v, &obj);
-    obj = rhs.obj;
-    v = rhs.v;
-    value = rhs.value;
-    sq_addref(v, &obj);
-    return *this;
-  }
+  // So that a view cannot outlive its source by a copy
+  Var(const Var &) = delete;
+  Var &operator=(const Var &) = delete;
 
   static void push(HSQUIRRELVM vm, string_view sv)
   {
@@ -564,13 +451,7 @@ public:
 };
 
 template <>
-struct VarControlsValueLifeTime<string_view> // Var holds reference to VM's string which is pointed by string_view
-{
-  enum
-  {
-    value = 1
-  };
-};
+inline constexpr bool var_is_view_v<string_view> = true;
 
 
 // Non-referencable type definitions
@@ -627,19 +508,35 @@ inline void PushVarR(HSQUIRRELVM vm, T& value) {
 
 namespace vargs
 {
-  template <typename... Args, size_t... Indeces>
-  SQRAT_STD::tuple<Var<Args>...> make_vars_i(HSQUIRRELVM vm, int idx, SQRAT_STD::index_sequence<Indeces...>)
+  // The arguments of a call, read from the stack from idx in place: a view Var cannot be
+  // moved. The caller keeps the pack for the call, so a result can point into an argument.
+  template <class... A>
+  struct ArgPack
   {
-    ((void)idx);
-    ((void)vm);
-    return SQRAT_STD::make_tuple(Var<Args>(vm, idx + Indeces)...);
-  }
+    ArgPack(HSQUIRRELVM, SQInteger) {}
 
-  template <typename... Args>
-  SQRAT_STD::tuple<Var<Args>...> make_vars(HSQUIRRELVM vm, int idx)
+    // Calls f with the leading arguments (the object of a member function), then the values
+    template <class F, class... V>
+    decltype(auto) call(F &&f, V &&...v)
+    {
+      return SQRAT_STD::invoke(SQRAT_STD::forward<F>(f), SQRAT_STD::forward<V>(v)...);
+    }
+  };
+
+  template <class H, class... T>
+  struct ArgPack<H, T...>
   {
-    return make_vars_i<Args...>(vm, idx, SQRAT_STD::index_sequence_for<Args...>());
-  }
+    Var<H> head;
+    ArgPack<T...> tail;
+
+    ArgPack(HSQUIRRELVM vm, SQInteger idx) : head(vm, idx), tail(vm, idx + 1) {}
+
+    template <class F, class... V>
+    decltype(auto) call(F &&f, V &&...v)
+    {
+      return tail.call(SQRAT_STD::forward<F>(f), SQRAT_STD::forward<V>(v)..., head.value);
+    }
+  };
 
   inline bool check_var_type_failed(HSQUIRRELVM vm, int idx, const char *expected)
   {
@@ -658,12 +555,34 @@ namespace vargs
     return false;
   }
 
+  // The ClassType of a Var for a bound class, else void
+  template <class V, class = void>
+  struct var_class_type
+  {
+    using type = void;
+  };
+  template <class V>
+  struct var_class_type<V, SQRAT_STD::void_t<typename V::ClassT>>
+  {
+    using type = typename V::ClassT;
+  };
+
   template <typename T>
   bool check_var_types(HSQUIRRELVM vm, int idx)
   {
-    if (!Var<T>::check_type(vm, idx))
-      return check_var_type_failed(vm, idx, Var<T>::getVarTypeName());
-    return true;
+    if (Var<T>::check_type(vm, idx))
+      return true;
+    using ClassT = typename var_class_type<Var<T>>::type;
+    if constexpr (!SQRAT_STD::is_void_v<ClassT>)
+    {
+      string err = ClassT::NoObjectError(vm, idx);
+      if (!err.empty())
+      {
+        (void)sq_throwerror(vm, err.c_str());
+        return false;
+      }
+    }
+    return check_var_type_failed(vm, idx, Var<T>::getVarTypeName());
   }
 
   template <typename Head, typename... Tail>

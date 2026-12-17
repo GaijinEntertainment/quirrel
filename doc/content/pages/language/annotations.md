@@ -44,13 +44,11 @@ function badReturn(): int {
 
 ## Builds without checks
 
-A build that sets `SQ_RUNTIME_TYPE_CHECK` to 0, as the Dagor `rel` and `irel`
+A build that sets `SQ_RUNTIME_TYPE_CHECK` to 0, as the Dagor `rel` and `prof`
 builds do, does not check annotations at runtime: a wrong type does not throw.
 Its compiler also skips type inference, thus it does not report a mismatch
-that only inference finds, such as a literal of a wrong type or an async call
-assigned to a typed variable. Run the tests of a script on a build that
-checks. The parameter checks of native functions stay, and so does the class
-check of a typed `catch`.
+that only inference finds, such as a literal of a wrong type. Run the tests of a script on a build that
+checks. The parameter checks of native functions stay.
 
 ## What it does not do
 

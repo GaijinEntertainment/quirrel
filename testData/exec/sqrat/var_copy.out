@@ -1,0 +1,5 @@
+a change of the copy leaves the member: 1, the copy: 10
+so does a change through the member path: 1
+an assignment writes the member: 30, the old copy keeps its value: 10
+a copy outlives its holder: 1 2
+each read gives a copy of its own: true

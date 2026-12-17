@@ -17,9 +17,8 @@ Takes no arguments.
 
 `clone` is a reserved word (it is also the unary `clone x` operator), and the
 parser only accepts an identifier after `.` and `.$`, so `str.clone()` and
-`str.$clone()` both fail to compile with `expected 'IDENTIFIER'`. Call this
-type method through a computed index instead, `str["clone"]()`, or write
-`clone str`. With
+`str.$clone()` both fail to compile with `expected 'IDENTIFIER'`. Write
+`clone str` instead. With
 [`#forbid-clone-operator`](page:language/directives#delete-and-clone) the
 word is an ordinary identifier and `str.$clone()` compiles.
 `str.constructor` needs no directive: `constructor` is an ordinary name.

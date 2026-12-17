@@ -1,0 +1,4 @@
+value: 7, twice: 14
+after write: 10
+same instance for its pointer: true
+clone: 10 11

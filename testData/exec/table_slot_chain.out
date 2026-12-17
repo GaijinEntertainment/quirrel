@@ -1,0 +1,21 @@
+growth: 5000 98967702500 12497500 errors 0
+shrink: 1667 32989231527 4165833 errors 0
+regrow: 3333 65958673473 -4165833
+chain removal errors 0
+dense: 56 1845493760 9760
+dense after inc: 8 6
+mixed: 8 int float bool string table array instance class
+mixed misses: false false false false false
+frozen keys: 1
+mixed after removal: 6 false false array float
+table key after GC: 42 table key
+source: 240 1116000 36000
+cloned: 260 1204350 1038850
+spread: 160 747100 24100
+cleared: 0 false
+after clear: 40 780 20540
+frozen: 240 1116000 36000 errors 0 set true delete true
+members: 1 3 2 false
+restored: 240 1116000 36000 errors 0
+twins: 20 20 errors 0 frozen true true merged true
+sorted keys: 62, 93, 186, 248, 279, 341, 372, 434

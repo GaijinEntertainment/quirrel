@@ -39,3 +39,219 @@ testData/static_analyzer/w285.nut:55:9
     x++
 
 
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:60:10
+
+function _builtinMethods(t, arr, s, cfg) {
+  let a = t.keys() ?? [] //warning:expr-cannot-be-null
+          ^-------
+  let b = arr.map(@(v) v + 1) ?? [] //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:61:10
+
+  let a = t.keys() ?? [] //warning:expr-cannot-be-null
+  let b = arr.map(@(v) v + 1) ?? [] //warning:expr-cannot-be-null
+          ^------------------
+  let c = s.tostring() ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:62:10
+
+  let b = arr.map(@(v) v + 1) ?? [] //warning:expr-cannot-be-null
+  let c = s.tostring() ?? "" //warning:expr-cannot-be-null
+          ^-----------
+  let vals = t.values()
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:64:10
+
+  let vals = t.values()
+  let d = vals ?? [] //warning:expr-cannot-be-null
+          ^---
+  let e = cfg?.list.filter(@(v) v) ?? [] // ok, '?.' can stop the chain
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'equal check' cannot be null.
+testData/static_analyzer/w285.nut:68:10
+
+  let g = cfg.find(1) ?? 0 // ok, not a built-in that always gives a value
+  let h = t.keys() == null //warning:expr-cannot-be-null
+          ^-------
+  let i = cfg?.getList().filter(@(v) v) ?? [] // ok, a '?.' two links below the call can stop the chain
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:71:10
+
+  let j = ({ map = @(_) null }).map(@(v) v) ?? [] // ok, the table slot hides the built-in
+  let k = ({ map = @(_) null }).$map(@(v) v) ?? [] //warning:expr-cannot-be-null
+          ^---------------------------------
+  let shadow = { len = @() null }
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:74:10
+
+  let l = shadow.len() ?? 0 // ok, the slot of the bound table hides the built-in
+  let m = (cfg?.list).len() ?? 0 //warning:expr-cannot-be-null
+          ^----------------
+  return [a, b, c, d, e, f, g, h, i, j, k, l, m]
+
+
+WARNING: w248 (access-potentially-nulled) 'expression' can be null, but is used as a container without checking.
+testData/static_analyzer/w285.nut:74:10
+
+  let l = shadow.len() ?? 0 // ok, the slot of the bound table hides the built-in
+  let m = (cfg?.list).len() ?? 0 //warning:expr-cannot-be-null
+          ^----------
+  return [a, b, c, d, e, f, g, h, i, j, k, l, m]
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:85:10
+
+function _everyBuiltin(t, arr, s) {
+  let a = t.topairs() ?? [] //warning:expr-cannot-be-null
+          ^----------
+  let b = arr.totable() ?? {} //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:86:10
+
+  let a = t.topairs() ?? [] //warning:expr-cannot-be-null
+  let b = arr.totable() ?? {} //warning:expr-cannot-be-null
+          ^------------
+  let c = arr.filter(@(v) v) ?? [] //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:87:10
+
+  let b = arr.totable() ?? {} //warning:expr-cannot-be-null
+  let c = arr.filter(@(v) v) ?? [] //warning:expr-cannot-be-null
+          ^-----------------
+  let d = arr.len() ?? 0 //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:88:10
+
+  let c = arr.filter(@(v) v) ?? [] //warning:expr-cannot-be-null
+  let d = arr.len() ?? 0 //warning:expr-cannot-be-null
+          ^--------
+  let e = s.tointeger() ?? 0 //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:89:10
+
+  let d = arr.len() ?? 0 //warning:expr-cannot-be-null
+  let e = s.tointeger() ?? 0 //warning:expr-cannot-be-null
+          ^------------
+  let f = s.tofloat() ?? 0.0 //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:90:10
+
+  let e = s.tointeger() ?? 0 //warning:expr-cannot-be-null
+  let f = s.tofloat() ?? 0.0 //warning:expr-cannot-be-null
+          ^----------
+  let g = arr.slice(1) ?? [] //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:91:10
+
+  let f = s.tofloat() ?? 0.0 //warning:expr-cannot-be-null
+  let g = arr.slice(1) ?? [] //warning:expr-cannot-be-null
+          ^-----------
+  let h = s.split(",") ?? [] //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:92:10
+
+  let g = arr.slice(1) ?? [] //warning:expr-cannot-be-null
+  let h = s.split(",") ?? [] //warning:expr-cannot-be-null
+          ^-----------
+  let i = s.strip() ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:93:10
+
+  let h = s.split(",") ?? [] //warning:expr-cannot-be-null
+  let i = s.strip() ?? "" //warning:expr-cannot-be-null
+          ^--------
+  let j = s.toupper() ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:94:10
+
+  let i = s.strip() ?? "" //warning:expr-cannot-be-null
+  let j = s.toupper() ?? "" //warning:expr-cannot-be-null
+          ^----------
+  let k = s.tolower() ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:95:10
+
+  let j = s.toupper() ?? "" //warning:expr-cannot-be-null
+  let k = s.tolower() ?? "" //warning:expr-cannot-be-null
+          ^----------
+  let l = s.replace("a", "b") ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:96:10
+
+  let k = s.tolower() ?? "" //warning:expr-cannot-be-null
+  let l = s.replace("a", "b") ?? "" //warning:expr-cannot-be-null
+          ^------------------
+  let m = ",".join(arr) ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:97:10
+
+  let l = s.replace("a", "b") ?? "" //warning:expr-cannot-be-null
+  let m = ",".join(arr) ?? "" //warning:expr-cannot-be-null
+          ^------------
+  let n = s.concat(s, s) ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:98:10
+
+  let m = ",".join(arr) ?? "" //warning:expr-cannot-be-null
+  let n = s.concat(s, s) ?? "" //warning:expr-cannot-be-null
+          ^-------------
+  let o = "{0}".subst(s) ?? "" //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:99:10
+
+  let n = s.concat(s, s) ?? "" //warning:expr-cannot-be-null
+  let o = "{0}".subst(s) ?? "" //warning:expr-cannot-be-null
+          ^-------------
+  let p = ({ a = 1 }).keys() ?? [] //warning:expr-cannot-be-null
+
+
+WARNING: w285 (expr-cannot-be-null) The expression to the left of the 'null coalescing' cannot be null.
+testData/static_analyzer/w285.nut:100:10
+
+  let o = "{0}".subst(s) ?? "" //warning:expr-cannot-be-null
+  let p = ({ a = 1 }).keys() ?? [] //warning:expr-cannot-be-null
+          ^-----------------
+  return [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]
+
+

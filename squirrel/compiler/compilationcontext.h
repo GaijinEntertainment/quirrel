@@ -82,7 +82,7 @@ class KeyValueFile;
   DEF_DIAGNOSTIC(EXPR_NOT_NULL, WARNING, SEMA, 285, "expr-cannot-be-null", "The expression to the left of the '%s' cannot be null."), \
   DEF_DIAGNOSTIC(DECL_IN_EXPR, WARNING, SEMA, 286, "decl-in-expression", "Declaration used in arith expression as operand."), \
   DEF_DIAGNOSTIC(RANGE_CHECK, WARNING, SEMA, 287, "range-check", "It looks like the range boundaries are not checked correctly. Pay attention to checking with minimum and maximum index."), \
-  DEF_DIAGNOSTIC(PARAM_COUNT_MISMATCH, WARNING, SEMA, 288, "param-count", "Function '%s' (%d..%d parameters) is called with the wrong number of arguments (%d)."),\
+  DEF_DIAGNOSTIC(PARAM_COUNT_MISMATCH, WARNING, SEMA, 288, "param-count", "Function '%s' (%s) is called with the wrong number of arguments (%d)."),\
   DEF_DIAGNOSTIC(PARAM_POSITION_MISMATCH, WARNING, SEMA, 289, "param-pos", "The function parameter '%s' seems to be in the wrong position."), \
   DEF_DIAGNOSTIC(INVALID_UNDERSCORE, WARNING, SEMA, 291, "invalid-underscore", "The name of %s '%s' is invalid. The identifier is marked as unused with a prefix underscore, but it is used."), \
   DEF_DIAGNOSTIC(MODIFIED_CONTAINER, WARNING, SEMA, 292, "modified-container", "The container was modified within the loop."), \
@@ -100,7 +100,7 @@ class KeyValueFile;
   DEF_DIAGNOSTIC(MISSING_MODULE, HINT, SEMA, 313, "missing-module", "Module '%s' not found, or it returns null."), \
   DEF_DIAGNOSTIC(SEE_OTHER, HINT, SEMA, 314, "see-other", "You can find %s here."), \
   DEF_DIAGNOSTIC(INVALID_INDENTATION, WARNING, SYNTAX, 315, "invalid-indentation", "Invalid indentation. Pay attention to lines %s and %s."), \
-  DEF_DIAGNOSTIC(MERGE_EMPTY_TABLE, WARNING, SEMA, 318, "merge-empty-table", "'__merge({})' copies the table; '{ ...%s }' does the same but faster."), \
+  DEF_DIAGNOSTIC(MERGE_EMPTY_TABLE, WARNING, SEMA, 318, "merge-empty-table", "'%s' only copies tables; '%s' does the same but faster."), \
   DEF_DIAGNOSTIC(EMPTY_ARRAY_RESIZE, WARNING, SEMA, 319, "empty-array-resize", "'[].resize(...)' is slower than 'array(...)'. Use 'array(...)' instead."), \
   DEF_DIAGNOSTIC(CALLBACK_SHOULD_RETURN_VALUE, WARNING, SEMA, 320, "callback-should-return-value", "Callback passed to '%s' must return a value."), \
   DEF_DIAGNOSTIC(PARAM_ASSIGNMENT_IN_LAMBDA, WARNING, SEMA, 321, "param-assign-in-lambda", "Assignment to parameter '%s' in lambda has no effect. Return the expression instead."), \
@@ -110,7 +110,6 @@ class KeyValueFile;
   DEF_DIAGNOSTIC(INVALID_TYPE_STRING, WARNING, SEMA, 325, "invalid-type-string", "Result of type() can never be '%s'%s"), \
   DEF_DIAGNOSTIC(INVALID_TYPEOF_STRING, WARNING, SEMA, 326, "invalid-typeof-string", "Result of typeof can never be '%s'%s"), \
   DEF_DIAGNOSTIC(SUBSUMED_IF_EXPR, WARNING, SEMA, 327, "subsumed-if-expression", "Detected pattern 'if (A) {...} else if (B) {...}' where condition B is already covered by an earlier condition. Branch unreachable."), \
-  DEF_DIAGNOSTIC(REDUNDANT_AWAIT, WARNING, SEMA, 328, "redundant-await", "'await' on non-async expression has no effect."), \
   DEF_DIAGNOSTIC(REPEATED_CONDITION, WARNING, SEMA, 329, "repeated-condition", "Condition repeats a condition from an outer 'if'."), \
   DEF_DIAGNOSTIC(ASSIGNED_BACK, WARNING, SEMA, 330, "assigned-back", "Assignment writes back the value that was just copied from this expression."), \
   DEF_DIAGNOSTIC(FUNCTION_RETURNS_SAME_VALUE, WARNING, SEMA, 331, "function-returns-same-value", "Function returns the same value from all value-returning paths."), \
@@ -118,14 +117,18 @@ class KeyValueFile;
   DEF_DIAGNOSTIC(WILDCARD_AND_NAMED_IMPORT, WARNING, SEMA, 333, "wildcard-and-named-import", "Module '%s' is imported both with '*' and by explicit names."), \
   DEF_DIAGNOSTIC(SUBST_ARGUMENT_INDEX, WARNING, SEMA, 334, "subst-argument-index", "Substitution references positional placeholder '{%d}' but only %d argument(s) passed; it will be left as literal text."), \
   DEF_DIAGNOSTIC(MUTATING_SHARED_DEFAULT, WARNING, SEMA, 335, "mutating-shared-default", "Parameter '%s' has a mutable default value and is modified."), \
-  DEF_DIAGNOSTIC(ASYNC_RETURN_FUTURE, WARNING, SEMA, 336, "async-return-future", "Returning an async call without 'await' settles with the Future, not its value; use 'return await'."), \
-  DEF_DIAGNOSTIC(CONDITIONAL_ARITY_MISMATCH, WARNING, SEMA, 337, "conditional-arity-mismatch", "Call with %d arguments, but '%s' may hold a function taking %s parameters."), \
+  DEF_DIAGNOSTIC(CONDITIONAL_ARITY_MISMATCH, WARNING, SEMA, 337, "conditional-arity-mismatch", "Call with %d argument%s, but '%s' may hold a function taking %s."), \
   DEF_DIAGNOSTIC(SAME_ARGS_IN_CALL, WARNING, SEMA, 338, "same-args-in-call", "Both arguments of '%s' are the same expression."), \
   DEF_DIAGNOSTIC(ACCESS_POT_EMPTY, WARNING, SEMA, 339, "access-potentially-empty", "'%s' can be an empty %s here, the accessed element would not exist."), \
   DEF_DIAGNOSTIC(LET_FUNCTION_STYLE, WARNING, SEMA, 344, "let-function-style", "'let %s' is legacy style; the plain form already declares a non-reassignable binding."), \
   DEF_DIAGNOSTIC(BINDING_NAME_MISMATCH, WARNING, SEMA, 346, "binding-and-function-name", "Binding and function name are not the same ('%s' and '%s')."), \
   DEF_DIAGNOSTIC(REDUNDANT_SPREAD_GUARD, WARNING, SEMA, 347, "redundant-spread-guard", "A null source adds nothing to a spread, so the '??' fallback to an empty %s can go."), \
-  DEF_DIAGNOSTIC(DISCARDED_NODISCARD, WARNING, SEMA, 348, "discarded-nodiscard", "The result of '%s' is discarded, but it is a %s function.") \
+  DEF_DIAGNOSTIC(DISCARDED_NODISCARD, WARNING, SEMA, 348, "discarded-nodiscard", "The result of '%s' is discarded, but it is a %s function."), \
+  DEF_DIAGNOSTIC(UNKNOWN_SUPPRESSION, WARNING, SEMA, 349, "unknown-suppression", "'%s' names no diagnostic."), \
+  DEF_DIAGNOSTIC(ARRAY_SHARED_FILL, WARNING, SEMA, 350, "array-shared-fill", "All elements share this one mutable object."), \
+  DEF_DIAGNOSTIC(CONCAT_SINGLE_ARGUMENT, WARNING, SEMA, 351, "concat-single-argument", "'concat' with one argument only converts it to a string. Is a ')' in the wrong position?"), \
+  DEF_DIAGNOSTIC(ELEMENT_AS_INDEX, WARNING, SEMA, 352, "element-as-index", "Parameter '%s' is an index, but it gets the element '%s%s[%s]', which can be a table or an array. Did you mean '%s'?"), \
+  DEF_DIAGNOSTIC(INDEXOF_AS_BOOL, WARNING, SEMA, 353, "indexof-as-bool", "'indexof' gives an index or null, and index 0 is false here. Compare the result with null.") \
 
 
 namespace SQCompilation {
@@ -214,6 +217,7 @@ public:
 
   bool isDisabled(enum DiagnosticsId id, int line, int pos);
   bool isRequireDisabled(int line, int col);
+  void checkSuppressionComments();
 
   static void printAllWarnings(FILE *ostream);
   static bool enableWarning(const char *diagName, bool state);
@@ -223,6 +227,7 @@ public:
   Arena *arena() const { return _arena; }
 
   const char *findLine(int lineNo);
+  void markLinesRemapped() { _linesRemapped = true; }
 
 private:
 
@@ -230,6 +235,7 @@ private:
   void buildLineMap();
   bool isBlankLine(const char *l);
   void buildSourceWindow(int32_t line, int32_t pos, int32_t width, std::string &extraInfo);
+  void checkSuppressionComment(const CommentData &comment, int32_t line);
   // Common emit path shared by warnings/hints (vreportDiagnostic) and errors (vthrowError):
   // builds source window and invokes the diag/error handlers. Caller has already formatted msg.
   void emitDiagnostic(const char *msg, int32_t line, int32_t pos, int32_t width,
@@ -245,6 +251,7 @@ private:
   Arena *_arena;
 
   bool _raiseError;
+  bool _linesRemapped = false;
 
   sqvector<int> _linemap;
   const Comments *_comments;

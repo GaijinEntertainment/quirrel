@@ -62,6 +62,7 @@ public:
     void throwError(const char *fmt, ...);
 
     uint32_t _depth;
+    bool _linesRemapped = false;
 
     SQParser(SQVM *v, const char *sourceText, size_t sourceTextSize, const char* sourcename, Arena *astArena, SQCompilationContext &ctx, Comments *comments);
 
@@ -110,7 +111,7 @@ public:
     void ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger terminator);
 
     Decl *parseLocalDeclStatement(bool onlySingleVariable = false);
-    Decl *parseLocalFunctionExprStmt(bool assignable, SourceLoc keywordStart, bool isAsync = false);
+    Decl *parseLocalFunctionExprStmt(bool assignable, SourceLoc keywordStart);
     Decl *parseLocalClassExprStmt(bool assignable, SourceLoc keywordStart);
     void parseDestructuringFields(DestructuringDecl *destr);
 

@@ -56,9 +56,9 @@ struct SqMemberThunkGen<C, MemberFunc, R(A...)>
     sq_getstackobj(vm, 1, &selfObj);
     C *ptr = ClassType<C>::GetInstanceFromObj(selfObj);
     if (!ptr)
-      return sq_throwerror(vm, FormatTypeError(vm, 1, ClassType<C>::ClassName().c_str()).c_str());
-    auto vars = vargs::make_vars<A...>(vm, 2);
-    R ret = vargs::apply_member(ptr, *methodPtr, vars);
+      return sq_throwerror(vm, ClassType<C>::InstanceError(vm, 1).c_str());
+    vargs::ArgPack<A...> args(vm, 2);
+    R ret = args.call(*methodPtr, ptr);
     PushVar(vm, ret);
     return 1;
   }
@@ -81,9 +81,9 @@ struct SqMemberThunkGen<C, MemberFunc, void(A...)>
     sq_getstackobj(vm, 1, &selfObj);
     C *ptr = ClassType<C>::GetInstanceFromObj(selfObj);
     if (!ptr)
-      return sq_throwerror(vm, FormatTypeError(vm, 1, ClassType<C>::ClassName().c_str()).c_str());
-    auto vars = vargs::make_vars<A...>(vm, 2);
-    vargs::apply_member(ptr, *methodPtr, vars);
+      return sq_throwerror(vm, ClassType<C>::InstanceError(vm, 1).c_str());
+    vargs::ArgPack<A...> args(vm, 2);
+    args.call(*methodPtr, ptr);
     return 0;
   }
 };
@@ -109,26 +109,21 @@ inline SQInteger sqDefaultGet(HSQUIRRELVM vm) {
     sq_getstackobj(vm, 1, &selfObj);
     C* ptr = ClassType<C>::GetInstanceFromObj(selfObj);
     if (!ptr)
-      return sq_throwerror(vm, FormatTypeError(vm, 1, ClassType<C>::ClassName().c_str()).c_str());
+      return sq_throwerror(vm, ClassType<C>::InstanceError(vm, 1).c_str());
 
     typedef V C::*M;
     M* memberPtr = NULL;
     sq_getuserdata(vm, -1, (SQUserPointer*)&memberPtr, NULL); // Get Member...
     M member = *memberPtr;
 
-    PushVarR(vm, ptr->*member);
-
-    return 1;
-}
-
-template <class C, class V>
-inline SQInteger sqStaticGet(HSQUIRRELVM vm) {
-    typedef V *M;
-    M* memberPtr = NULL;
-    sq_getuserdata(vm, -1, (SQUserPointer*)&memberPtr, NULL); // Get Member...
-    M member = *memberPtr;
-
-    PushVarR(vm, *member);
+    // A value member of a bound class goes out as a copy: an alias would not keep its object alive
+    if constexpr (!SQRAT_STD::is_void_v<typename vargs::var_class_type<Var<V>>::type>) {
+        static_assert(SQRAT_STD::is_copy_constructible_v<V>,
+            "a member that cannot be copied binds with a .Prop that returns a pointer, not with .Var");
+        PushVar(vm, ptr->*member);
+    } else {
+        PushVarR(vm, ptr->*member);
+    }
 
     return 1;
 }
@@ -160,33 +155,24 @@ inline SQInteger sqDefaultSet(HSQUIRRELVM vm) {
     sq_getstackobj(vm, 1, &selfObj);
     C* ptr = ClassType<C>::GetInstanceFromObj(selfObj);
     if (!ptr)
-      return sq_throwerror(vm, FormatTypeError(vm, 1, ClassType<C>::ClassName().c_str()).c_str());
+      return sq_throwerror(vm, ClassType<C>::InstanceError(vm, 1).c_str());
 
     typedef V C::*M;
     M* memberPtr = NULL;
     sq_getuserdata(vm, -1, (SQUserPointer*)&memberPtr, NULL); // Get Member...
     M member = *memberPtr;
 
+    using ValueClass = typename vargs::var_class_type<Var<V>>::type;
+    if constexpr (!SQRAT_STD::is_void_v<ValueClass>) {
+        const bool nullPointer = SQRAT_STD::is_pointer_v<V> && sq_gettype(vm, 2) == OT_NULL;
+        if (!nullPointer && !ValueClass::IsClassInstance(vm, 2))
+            return sq_throwerror(vm, ValueClass::InstanceError(vm, 2).c_str());
+    }
+
     if constexpr (SQRAT_STD::is_pointer_v<V> || SQRAT_STD::is_reference_v<V>) {
         ptr->*member = Var<V>(vm, 2).value;
     } else {
         ptr->*member = Var<const V&>(vm, 2).value;
-    }
-
-    return 0;
-}
-
-template <class C, class V>
-inline SQInteger sqStaticSet(HSQUIRRELVM vm) {
-    typedef V *M;
-    M* memberPtr = NULL;
-    sq_getuserdata(vm, -1, (SQUserPointer*)&memberPtr, NULL); // Get Member...
-    M member = *memberPtr;
-
-    if constexpr (SQRAT_STD::is_pointer_v<V> || SQRAT_STD::is_reference_v<V>) {
-        *member = Var<V>(vm, 2).value;
-    } else {
-        *member = Var<const V&>(vm, 2).value;
     }
 
     return 0;

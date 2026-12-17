@@ -1,0 +1,18 @@
+table: 1
+table ?.: 1
+missing key ?.: null
+null receiver ?.: null
+instance: 3
+_get: got anything
+native field: 7
+table list: 6
+instance list: 6
+nested: 2
+frozen value: trying to modify immutable 'table'
+missing key: the index 'missing' (type='string') does not exist
+after the error: 42
+missing field: the index 'missing' (type='string') does not exist
+after the error: 42
+missing key into the receiver: the index 'missing' (type='string') does not exist
+receiver after the error: 5
+?. miss into the receiver: null

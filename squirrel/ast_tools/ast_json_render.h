@@ -137,7 +137,7 @@ class JsonTreeRenderer : public Visitor {
 
     void floating(SQFloat v) {
         char buf[64];
-        snprintf(buf, sizeof(buf), sizeof(SQFloat) == sizeof(float) ? "%.9g" : "%.17g", (double)v);
+        snprintf(buf, sizeof(buf), "%.9g", v);
         // the separator of the C locale is what JSON takes, whatever the host set
         for (char *c = buf; *c; ++c)
             if (*c == ',')
@@ -241,7 +241,6 @@ class JsonTreeRenderer : public Visitor {
         case TO_INSTANCEOF: return "instanceof";
         case TO_TYPEOF: return "typeof";
         case TO_RESUME: return "resume";
-        case TO_AWAIT: return "await";
         case TO_CLONE: return "clone";
         case TO_DELETE: return "delete";
         case TO_INLINE_CONST: return "const";
@@ -330,7 +329,7 @@ public:
                 literalValue(static_cast<LiteralExpr *>(n));
                 break;
 
-            case TO_NOT: case TO_BNOT: case TO_NEG: case TO_TYPEOF: case TO_RESUME: case TO_AWAIT: case TO_CLONE:
+            case TO_NOT: case TO_BNOT: case TO_NEG: case TO_TYPEOF: case TO_RESUME: case TO_CLONE:
             case TO_PAREN: case TO_DELETE: case TO_SPREAD: case TO_INLINE_CONST:
                 begin("UnExpr", n);
                 field("op", opName(op));
@@ -432,7 +431,6 @@ public:
                 field("lambda", fn->isLambda());
                 field("pure", fn->isPure());
                 field("nodiscard", fn->isNodiscard());
-                field("async", fn->isAsync());
                 field("vararg", fn->isVararg());
                 typeField("resultType", fn->getResultTypeMask());
                 doc(fn->docObject);
@@ -572,16 +570,8 @@ public:
                 TryStatement *s = static_cast<TryStatement *>(n);
                 begin("TryStatement", n);
                 node("body", s->tryStatement());
-                key("catches");
-                open("[");
-                for (const CatchClause &c : s->catches()) {
-                    open("{");
-                    node("exceptionType", c.type);
-                    node("exception", c.exception);
-                    node("body", c.body);
-                    close("}");
-                }
-                close("]");
+                node("exception", s->exceptionId());
+                node("catch", s->catchStatement());
                 break;
             }
 

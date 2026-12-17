@@ -8,7 +8,7 @@ namespace SQCompilation
 {
 
 class NameShadowingChecker : public Visitor {
-  SQCompilationContext _ctx;
+  SQCompilationContext &_ctx;
 
   std::vector<const Node *> nodeStack;
 

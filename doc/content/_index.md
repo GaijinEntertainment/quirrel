@@ -74,8 +74,8 @@ metamethods and the sections inside a page.
 - [Function attributes](page:attributes) and
   [Implementation limits](page:limits) - `pure`, `fastcall`, `nodiscard`, and
   the per-function limits of the bytecode
-- [Performance](page:performance) - benchmarks against Lua, LuaJIT, Luau, QuickJS
-  and Squirrel 3
+- [Performance](page:performance) - the performance goals, and benchmarks against
+  Lua, LuaJIT, Luau, QuickJS and Squirrel 3
 - [C API reference](page:capi/index) - every exported C function
 
 Every module and type follows, one page per symbol.

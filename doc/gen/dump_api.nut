@@ -3,7 +3,8 @@
 //   csq-dev.exe doc/gen/dump_api.nut > doc/gen/api_dump.jsonl
 //
 // The host binary decides what is in the dump: csq exposes the Dagor module set,
-// sq exposes core Quirrel only.
+// sq exposes core Quirrel only. The test.* modules of sq serve testData and have
+// no pages, so they are not dumped.
 //
 // Output is JSON Lines, one object per line, because the host print function
 // breaks a line longer than 64K. Table iteration order is randomized, so every
@@ -16,7 +17,8 @@ let { get_function_decl_string, get_function_info_table, doc, getbuildinfo } = d
 
 // csq registers `modules`, sq.exe does not. Without it we can still walk the root
 // table, so a missing module list degrades instead of failing.
-let moduleNames = modulesLib != null ? modulesLib.get_native_module_names() : []
+let moduleNames = (modulesLib != null ? modulesLib.get_native_module_names() : [])
+  .filter(@(name) !name.startswith("test."))
 
 function esc(s) {
   local r = s.replace("\\", "\\\\")

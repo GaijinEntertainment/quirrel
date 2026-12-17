@@ -1,0 +1,7 @@
+fields: 1 2, sum: 3
+after write: 5, sum: 7
+clone copies, then is independent: 5 0 2
+returned by value: 3 4
+native reads the instance: 14
+native writes the instance: 20 8
+typeof: Vec

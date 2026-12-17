@@ -1,3 +1,0 @@
-script done
-race: Future.race: input faulted with the result future
-all: Future.all: input faulted with the result future

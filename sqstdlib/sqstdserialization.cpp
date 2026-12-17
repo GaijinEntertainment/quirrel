@@ -17,13 +17,14 @@
 #include <squirrel/sqvm.h>
 #include "sqstdstream.h"
 #include "sqstdblobimpl.h"
+#include "sqstdint64.h"
+#include "sqstdserialization.h"
 #include <unordered_map>
 #include <vector>
 
 #define STDLIB std
 
-#define SQ_DESER_MAX_OBJECT_SIZE (80 * 1024 * 1024)
-
+// Libraries read and write Quirrel's Peanut format.
 struct SQStreamSerializer {
     enum DataType {
         TP_NULL = 0 << 4,
@@ -34,6 +35,8 @@ struct SQStreamSerializer {
         TP_ARRAY = 5 << 4,
         TP_TABLE = 6 << 4,
         TP_INSTANCE = 7 << 4,
+        TP_INT64 = 8 << 4,
+        TP_BLOB = 9 << 4,
     };
 
     enum {
@@ -41,6 +44,7 @@ struct SQStreamSerializer {
         END_MARKER = 0xFA,
         MAX_DEPTH = 200,
     };
+    static constexpr uint32_t MAX_ELEMENT_SIZE = 80u * 1024u * 1024u;
 
     struct ClassDesc {
         int index; // -1 if not serialized yet
@@ -105,13 +109,11 @@ struct SQStreamSerializer {
         uint32_t count = tbl->_numofnodes_minus_one + 1;
 
         for (uint32_t i = 0; i < count; ++i) {
-            SQObjectPtr key = node[i].key;
-            if (!sq_isstring(key))
+            if (!node[i].key.IsString() || !sq_isclass(node[i].val))
                 continue;
 
-            SQObjectPtr value = node[i].val;
-            if (!sq_isclass(value))
-                continue;
+            SQObjectPtr key(node[i].key.Obj());
+            const SQObjectPtr &value = node[i].val;
 
             const char *className = _stringval(key);
             SQClass *cls = _class(value);
@@ -177,7 +179,7 @@ struct SQStreamSerializer {
                 v |= 1; // -0.5
                 stream->Write(&v, sizeof(v));
             }
-            else if (fv == SQFloat(0.0)) {
+            else if (_rawval(obj) == 0) {
                 v |= 2; // 0.0
                 stream->Write(&v, sizeof(v));
             }
@@ -194,22 +196,18 @@ struct SQStreamSerializer {
                 stream->Write(&v, sizeof(v));
             }
             else {
-            #ifdef SQUSEDOUBLE
-                v |= 7; // 8-byte float
-                stream->Write(&v, sizeof(v));
-                double dfv = static_cast<double>(fv);
-                stream->Write(&dfv, sizeof(double));
-            #else
                 v |= 6; // 4-byte float
                 stream->Write(&v, sizeof(v));
-                float ffv = static_cast<float>(fv);
-                stream->Write(&ffv, sizeof(float));
-            #endif
+                stream->Write(&fv, sizeof(fv));
             }
         }
         else if (sq_isstring(obj)) {
             uint8_t v = TP_STRING;
             SQInteger len = _string(obj)->_len;
+            if (len >= MAX_ELEMENT_SIZE) {
+                errorString = "String too large for serialization";
+                return false;
+            }
             if (len == 0) {
                 v |= 0; // empty string
                 stream->Write(&v, sizeof(v));
@@ -277,6 +275,10 @@ struct SQStreamSerializer {
             uint8_t v = TP_ARRAY;
             SQArray *arr = _array(obj);
             SQInteger size = arr->Size();
+            if (size >= MAX_ELEMENT_SIZE) {
+                errorString = "Array too large for serialization";
+                return false;
+            }
 
             if (size == 0) {
                 v |= 0; // empty array
@@ -317,6 +319,10 @@ struct SQStreamSerializer {
             uint8_t v = TP_TABLE;
             SQTable *tbl = _table(obj);
             SQInteger size = tbl->CountUsed();
+            if (size >= MAX_ELEMENT_SIZE) {
+                errorString = "Table too large for serialization";
+                return false;
+            }
 
             if (size == 0) {
                 v |= 0; // empty table
@@ -344,9 +350,9 @@ struct SQStreamSerializer {
             };
 
             for (uint32_t i = 0; i < count; ++i) {
-                if (sq_type(node[i].key) & OT_FREE_TABLE_SLOT)
+                if (node[i].key.IsFree())
                     continue;
-                if (!serializeObject(node[i].key))
+                if (!serializeObject(node[i].key.Obj()))
                     return false;
                 if (isUnchanged() && !serializeObject(node[i].val))
                     return false;
@@ -364,6 +370,39 @@ struct SQStreamSerializer {
             depth--;
         }
         else if (sq_isinstance(obj)) {
+            int64_t value;
+            if (sqstd_getint64(obj, value)) {
+                uint8_t bytes[1 + sizeof(value)];
+                bytes[0] = TP_INT64;
+                uint64_t bits = static_cast<uint64_t>(value);
+                for (size_t i = 1; i < sizeof(bytes); ++i) {
+                    bytes[i] = static_cast<uint8_t>(bits);
+                    bits >>= 8;
+                }
+                if (stream->Write(bytes, sizeof(bytes)) != sizeof(bytes)) {
+                    errorString = "Failed to write Int64 to stream";
+                    return false;
+                }
+                return true;
+            }
+
+            SQUserPointer blobPtr = nullptr;
+            if (SQ_SUCCEEDED(sq_obj_getinstanceup(&obj, &blobPtr, (SQUserPointer)SQSTD_BLOB_TYPE_TAG))) {
+                auto *blob = static_cast<SQBlob *>(blobPtr);
+                if (!blob || blob == stream || blob->Len() >= MAX_ELEMENT_SIZE) {
+                    errorString = "Invalid blob for serialization";
+                    return false;
+                }
+                const SQInteger size = blob->Len();
+                const uint8_t header[] = {TP_BLOB, uint8_t(size), uint8_t(size >> 8), uint8_t(size >> 16), uint8_t(size >> 24)};
+                if (stream->Write(header, sizeof(header)) != sizeof(header) ||
+                    (size != 0 && stream->Write(blob->GetBuf(), size) != size)) {
+                    errorString = "Failed to write blob to stream";
+                    return false;
+                }
+                return true;
+            }
+
             depth++;
             if (depth > MAX_DEPTH) {
                 errorString = "Maximum serialization depth exceeded";
@@ -424,10 +463,8 @@ struct SQStreamSerializer {
                 stream->Write(&restOfIndex, sizeof(restOfIndex));
             }
 
-            SQInteger referenceStackTop = sq_gettop(vm);
-
-
-            int countOfParams = getCountOfParams(closure);
+            const SQInteger referenceStackTop = sq_gettop(vm);
+            const int countOfParams = getCountOfParams(closure);
 
             sq_pushobject(vm, closure);
             sq_pushobject(vm, obj); // this
@@ -437,27 +474,17 @@ struct SQStreamSerializer {
             SQRESULT res = sq_call(vm, countOfParams > 1 ? 2 : 1, SQTrue, SQTrue);
             if (SQ_FAILED(res)) {
                 errorString = "Failed to call __getstate method";
-                sq_pop(vm, countOfParams > 1 ? 2 : 1); // pop arguments
+                sq_settop(vm, referenceStackTop);
                 return false;
             }
 
             SQObject state;
             sq_getstackobj(vm, -1, &state);
 
-            if (!serializeObject(state))
-                return false;
-
-            sq_pop(vm, 2);
-
-            SQInteger newTop = sq_gettop(vm);
-            if (newTop != referenceStackTop) {
-                assert(!"Unexpected stack size after __getstate call");
-                errorString = "Unexpected stack size after __getstate call";
-                return false;
-            }
-
+            const bool serialized = serializeObject(state);
+            sq_settop(vm, referenceStackTop);
             depth--;
-            return true;
+            return serialized;
         }
         else {
             errorString = "Unsupported object type for serialization";
@@ -467,7 +494,7 @@ struct SQStreamSerializer {
         return true;
     }
 
-    SQRESULT serialize(HSQUIRRELVM vm_, SQStream *dest_, SQObjectPtr obj, SQObjectPtr available_classes) {
+    SQRESULT serialize(HSQUIRRELVM vm_, SQStream *dest_, SQObjectPtr obj, SQObjectPtr available_classes, bool report_error) {
         vm = vm_;
         stream = dest_;
         errorString = nullptr;
@@ -485,7 +512,7 @@ struct SQStreamSerializer {
         stream->Write(&startMarker, sizeof(startMarker));
 
         if (!serializeObject(obj))
-            return sq_throwerror(vm, errorString ? errorString : "Serialization failed");
+            return report_error ? sq_throwerror(vm, errorString ? errorString : "Serialization failed") : SQ_ERROR;
 
         uint8_t endMarker = END_MARKER;
         stream->Write(&endMarker, sizeof(endMarker));
@@ -559,6 +586,54 @@ struct SQStreamSerializer {
                 break;
             }
 
+            case TP_INT64: {
+                if (v != 0) {
+                    errorString = "Invalid Int64 tag during deserialization";
+                    return false;
+                }
+                uint8_t bytes[sizeof(int64_t)];
+                if (stream->Read(bytes, sizeof(bytes)) != sizeof(bytes))
+                    return unexpectedEndOfData();
+                uint64_t bits = 0;
+                for (size_t i = 0; i < sizeof(bytes); ++i)
+                    bits |= static_cast<uint64_t>(bytes[i]) << (i * 8);
+                int64_t value;
+                memcpy(&value, &bits, sizeof(value));
+                if (SQ_FAILED(sqstd_pushint64(vm, value))) {
+                    errorString = "Failed to create Int64 during deserialization";
+                    return false;
+                }
+                return true;
+            }
+
+            case TP_BLOB: {
+                if (v != 0) {
+                    errorString = "Invalid blob tag during deserialization";
+                    return false;
+                }
+                uint8_t bytes[4];
+                if (stream->Read(bytes, sizeof(bytes)) != sizeof(bytes))
+                    return unexpectedEndOfData();
+                uint32_t size = 0;
+                for (size_t i = 0; i < sizeof(bytes); ++i)
+                    size |= uint32_t(bytes[i]) << (8 * i);
+                if (size >= MAX_ELEMENT_SIZE) {
+                    errorString = "Blob too large during deserialization";
+                    return false;
+                }
+                const SQInteger top = sq_gettop(vm);
+                void *data = sqstd_createblob(vm, size);
+                if (sq_gettop(vm) == top) {
+                    errorString = "Failed to create blob during deserialization";
+                    return false;
+                }
+                if (size != 0 && stream->Read(data, size) != size) {
+                    sq_poptop(vm);
+                    return unexpectedEndOfData();
+                }
+                return true;
+            }
+
             case TP_FLOAT: {
                 switch (v) {
                     case 0: sq_pushfloat(vm, -1.0f); return true;
@@ -617,7 +692,7 @@ struct SQStreamSerializer {
                         }
                         break;
                     }
-                    if (len >= SQ_DESER_MAX_OBJECT_SIZE) {
+                    if (len >= MAX_ELEMENT_SIZE) {
                         errorString = "String too large during deserialization";
                         return false;
                     }
@@ -691,7 +766,7 @@ struct SQStreamSerializer {
                     return false;
                 }
 
-                if (size >= SQ_DESER_MAX_OBJECT_SIZE) {
+                if (size >= MAX_ELEMENT_SIZE) {
                     errorString = "Array too large during deserialization";
                     return false;
                 }
@@ -734,7 +809,7 @@ struct SQStreamSerializer {
                     return false;
                 }
 
-                if (size >= SQ_DESER_MAX_OBJECT_SIZE) {
+                if (size >= MAX_ELEMENT_SIZE || size >= SQTable::MaxNodes()) {
                     errorString = "Table too large during deserialization";
                     return false;
                 }
@@ -936,9 +1011,37 @@ struct SQStreamSerializer {
 };
 
 
-SQRESULT sqstd_serialize_object_to_stream(HSQUIRRELVM vm, SQStream *dest, SQObjectPtr obj, SQObjectPtr available_classes) {
+SQRESULT sqstd_serialize_object_to_stream(HSQUIRRELVM vm, SQStream *dest, SQObjectPtr obj, SQObjectPtr available_classes,
+                                       bool report_error) {
+    if (sq_isstring(obj)) {
+        const SQInteger length = _string(obj)->_len;
+        if (length > 0 && length <= UINT8_MAX) {
+            uint8_t frame[UINT8_MAX + 4];
+            frame[0] = SQStreamSerializer::START_MARKER;
+            frame[1] = SQStreamSerializer::TP_STRING | 1;
+            frame[2] = uint8_t(length);
+            memcpy(frame + 3, _stringval(obj), length);
+            frame[length + 3] = SQStreamSerializer::END_MARKER;
+            const SQInteger frameSize = length + 4;
+            if (dest->Write(frame, frameSize) != frameSize)
+                return report_error ? sq_throwerror(vm, "Failed to write short string to stream") : SQ_ERROR;
+            return SQ_OK;
+        }
+    }
     SQStreamSerializer serializer;
-    return serializer.serialize(vm, dest, obj, available_classes);
+    return serializer.serialize(vm, dest, obj, available_classes, report_error);
+}
+
+SQInteger sqstd_try_deserialize_short_string(HSQUIRRELVM vm, const void *data, SQInteger size) {
+    const auto *frame = static_cast<const uint8_t *>(data);
+    if (!frame || size < 5 || frame[0] != SQStreamSerializer::START_MARKER || frame[1] != (SQStreamSerializer::TP_STRING | 1))
+        return 0;
+    const SQInteger length = frame[2];
+    const SQInteger consumed = length + 4;
+    if (length == 0 || consumed > size || frame[consumed - 1] != SQStreamSerializer::END_MARKER)
+        return 0;
+    sq_pushstring(vm, reinterpret_cast<const char *>(frame + 3), length);
+    return consumed;
 }
 
 SQRESULT sqstd_deserialize_object_from_stream(HSQUIRRELVM vm, SQStream *src, SQObjectPtr available_classes) {

@@ -9,7 +9,6 @@
 #include <sqstdsystem.h>
 #include <sqstddatetime.h>
 #include <sqstdaux.h>
-#include <sqasync.h>
 #include <sqext.h>
 
 #include <stdlib.h>
@@ -183,7 +182,7 @@ bool SqModules::compileScriptImpl(const sqm::span<char> buf, const char *resolve
   }
 
   HSQOBJECT hBindings = bindings.GetObject();
-  hBindings._flags = SQOBJ_FLAG_IMMUTABLE;
+  sq_obj_setflags(hBindings, SQOBJ_FLAG_IMMUTABLE);
 
   if (SQ_FAILED(sq_translateasttobytecode(sqvm, ast, &hBindings, &buf[0], buf.size(), compilationOptions.raiseError)))
   {
@@ -753,7 +752,6 @@ void SqModules::registerDateTimeLib() { registerStdLibNativeModule("datetime", s
 
 void SqModules::registerDebugLib() { registerStdLibNativeModule("debug", sqstd_register_debuglib); }
 
-void SqModules::registerAsyncLib() { registerStdLibNativeModule("async", sqasync::sqasync_register); }
 
 void SqModules::registerIoStreamLib()
 {
@@ -846,7 +844,7 @@ SQInteger SqModules::register_on_module_unload(HSQUIRRELVM vm)
   sq_getstackobj(vm, 2, &hFunc);
 
   auto it = SQRAT_STD::find_if(self->onModuleUnload.begin(), self->onModuleUnload.end(),
-    [hFunc](const Sqrat::Object &f) { return f.GetType() == sq_type(hFunc) && f.GetObject()._unVal.raw == hFunc._unVal.raw; });
+    [hFunc](const Sqrat::Object &f) { return sq_obj_same(f.GetObject(), hFunc); });
   if (it == self->onModuleUnload.end())
     self->onModuleUnload.push_back(Sqrat::Object(hFunc, vm));
 

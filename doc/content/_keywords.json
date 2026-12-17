@@ -1,8 +1,6 @@
 {
   "_comment": "Every keyword the lexer registers (ADD_KEYWORD in squirrel/compiler/lexer.cpp), mapped to the page section that explains it. Drives the keyword table on the Lexical structure page and the keyword entries in the search index, so the two can never drift apart. Keep it in step with the lexer: gen/check.py fails when a keyword is missing or unknown.",
   "keywords": {
-    "async":       "language/async#declaring-an-async-function",
-    "await":       "language/async#await",
     "break":       "language/control-flow#break-continue-return",
     "case":        "language/control-flow#switch",
     "catch":       "language/errors#throw-and-catch",

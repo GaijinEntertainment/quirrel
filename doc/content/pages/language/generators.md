@@ -66,3 +66,48 @@ as a call outside a thread.
   before the generator is resumed.
 - `clone` on a generator returns the same generator; see
   [types.Generator.clone](sym:types.Generator.clone).
+
+## Choosing a workflow in Dagor
+
+Use these Dagor workflows to replace async functions and await expressions. The names `async` and `await` are now ordinary identifiers.
+
+Use a coroutine when one operation owns a sequence of steps. The
+dispatcher starts a thread after the current call returns. The thread
+can keep local variables and use `try/catch` across a wait. For example,
+a button can fetch a manifest and print the reply:
+
+```nut
+from "%sqstd/coroutineDispatcher.nut" import spawn
+from "%sqstd/asyncHttpCoroutine.nut" import httpGet
+
+function load(url) {
+  return spawn(function() {
+    try { println(httpGet(url).as_string()) }
+    catch (error) { println(error) }
+  })
+}
+```
+
+The suspended stack belongs to the current script generation. At soft
+reload, stop that workflow or keep enough data to start it again.
+
+Use a reloadable stream when an HTTP reply must reach the current UI
+even after its code changes. Give the graph a stable name and use the
+same stage name in each generation. Subscribe to pending results when
+the module loads. Start a new request only on a user action.
+
+```nut
+from "%sqstd/asyncHttpFrp.nut" import connectStreams
+
+let requests = connectStreams("example.manifest", {
+  manifest = @(body, _url, _get) body.map(@(bytes) bytes.as_string())
+})
+let display = @(stream) stream.subscribe(@(text) println(text), @(error) println(error))
+display(requests.pendingResults())
+let load = @(url) display(requests.get.manifest(url))
+```
+
+Each reply carries its request identity to the current handler. The
+graph stores operation data across reload. Keep persistent identities
+distinct for independent instances, and keep writes out of a stage that
+can run again when the UI reconnects.

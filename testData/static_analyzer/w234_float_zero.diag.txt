@@ -1,0 +1,45 @@
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w234_float_zero.nut:4:8
+
+function fn(x) { //-declared-never-used
+  print(x / 0.0)
+        ^------
+  print(x / -0.0)
+
+
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w234_float_zero.nut:5:8
+
+  print(x / 0.0)
+  print(x / -0.0)
+        ^-------
+  print(x % -0.0)
+
+
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w234_float_zero.nut:6:8
+
+  print(x / -0.0)
+  print(x % -0.0)
+        ^-------
+  let negZero = -0.0
+
+
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w234_float_zero.nut:8:8
+
+  let negZero = -0.0
+  print(x / negZero)
+        ^----------
+  print(x / 0.5)
+
+
+WARNING: w200 (potentially-nulled-ops) Arithmetic operation with potentially nullable expression.
+testData/static_analyzer/w234_float_zero.nut:10:12
+
+  print(x / 0.5)
+  print(x / null)
+            ^---
+  print(x / false)
+
+

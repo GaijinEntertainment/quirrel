@@ -1,0 +1,45 @@
+WARNING: w204 (bitwise-apply-to-bool) The '&' or '|' operator is applied to boolean type. You've probably forgotten to include parentheses or intended to use the '&&' or '||' operator.
+testData/static_analyzer/w204_instanceof.nut:6:9
+
+function instanceofBitwise(a) {
+  return (a instanceof B) & 1
+         ^-------------------
+}
+
+
+WARNING: w204 (bitwise-apply-to-bool) The '&' or '|' operator is applied to boolean type. You've probably forgotten to include parentheses or intended to use the '&&' or '||' operator.
+testData/static_analyzer/w204_instanceof.nut:10:9
+
+function inBitwise(a) {
+  return (a in t) & 1
+         ^-----------
+}
+
+
+WARNING: w305 (relative-bool-cmp) Relative comparison of non-boolean with boolean. It is a potential runtime error.
+testData/static_analyzer/w204_instanceof.nut:18:9
+
+function instanceofRelative(a) {
+  return (a instanceof B) > 1
+         ^-------------------
+}
+
+
+WARNING: w222 (bool-as-index) Boolean used as array index.
+testData/static_analyzer/w204_instanceof.nut:22:13
+
+function instanceofIndex(a) {
+  return arr[a instanceof B]
+             ^-------------
+}
+
+
+WARNING: w254 (bool-passed-to-strange) Boolean passed to 'in' operator.
+testData/static_analyzer/w204_instanceof.nut:26:9
+
+function instanceofIn(a) {
+  return (a instanceof B) in t
+         ^--------------------
+}
+
+

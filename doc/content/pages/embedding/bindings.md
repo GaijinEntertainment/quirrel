@@ -77,12 +77,36 @@ exports.Bind("Rect", rectClass);
 
 `Var` exposes a field a script can read and write. `Prop` exposes a getter as a
 field, so `r.perimeter` reads without parentheses. `Func` exposes a method.
+A field of a bound class type, say a `Point2 origin`, reads as a copy:
+`r.origin.x = 5` changes only the copy, and `r.origin = ...` writes the field.
+For this the class must allow copies.
 
 `SquirrelCtor` replaces `Ctor` when construction needs logic - overloads, a copy
 constructor, validation. It receives the raw VM, builds the C++ object itself,
 and links it to the script instance with
 `Sqrat::ClassType<T>::SetManagedInstance`. Without that last call the script has
 an instance with nothing behind it.
+
+## Objects that C++ owns
+
+A bound function that returns a pointer, not a value, gives the script a
+reference to an object that C++ owns. The reference does not keep the object
+alive. If C++ deletes the object while a script still holds the reference, a
+later use of it reads freed memory.
+
+To prevent this, tell Sqrat before you delete the object:
+
+```cpp
+Sqrat::ClassType<Unit>::Detach(vm, unit);
+delete unit;
+```
+
+From then on, a use of the object through that reference raises an error. To do
+this for all objects of a class at once, for example when you free a pool, call
+`Sqrat::ClassType<Unit>::DetachAll(vm)`. Call both on the thread that runs the
+VM. They act only on the VM that you pass, so call them for each VM that may
+hold such references. If scripts got the object as more than one class of a
+hierarchy, call `Detach` or `DetachAll` for each of these classes.
 
 ## Where to look next
 

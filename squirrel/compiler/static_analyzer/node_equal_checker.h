@@ -144,23 +144,10 @@ class NodeEqualChecker
     if (!check(l->tryStatement(), r->tryStatement()))
       return false;
 
-    const auto &lc = l->catches();
-    const auto &rc = r->catches();
-    if (lc.size() != rc.size())
+    if (!check(l->exceptionId(), r->exceptionId()))
       return false;
 
-    for (uint32_t i = 0; i < lc.size(); ++i) {
-      if ((lc[i].type == nullptr) != (rc[i].type == nullptr))
-        return false;
-      if (lc[i].type && !check(lc[i].type, rc[i].type))
-        return false;
-      if (!check(lc[i].exception, rc[i].exception))
-        return false;
-      if (!check(lc[i].body, rc[i].body))
-        return false;
-    }
-
-    return true;
+    return check(l->catchStatement(), r->catchStatement());
   }
 
   bool cmpTerminate(const TerminateStatement *l, const TerminateStatement *r) const {
@@ -249,7 +236,7 @@ class NodeEqualChecker
   }
 
   bool cmpDestructDecl(const DestructuringDecl *l, const DestructuringDecl *r) const {
-    return l->type() == r->type() && check(l->initExpression(), r->initExpression());
+    return l->type() == r->type() && check(l->initExpression(), r->initExpression()) && cmpDeclGroup(l, r);
   }
 
   bool cmpFunction(const FunctionExpr *l, const FunctionExpr *r) const {
@@ -412,7 +399,6 @@ public:
     case TO_TYPEOF:
     case TO_INLINE_CONST:
     case TO_RESUME:
-    case TO_AWAIT:
     case TO_CLONE:
     case TO_PAREN:
     case TO_DELETE:

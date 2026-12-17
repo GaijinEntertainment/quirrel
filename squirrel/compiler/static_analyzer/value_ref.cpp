@@ -29,7 +29,7 @@ void ValueRef::intersectValue(const ValueRef *other) {
 
   // TODO: intersect bounds
 
-  if (isConstant())
+  if (!isReassignable())
     return;
 
   if (!NodeEqualChecker().check(expression, other->expression)) {
@@ -57,10 +57,8 @@ void ValueRef::merge(const ValueRef *other, bool joinFlags) {
     return;
   }
 
-  if (isConstant()) {
-    assert(other->isConstant());
+  if (!isReassignable())
     return;
-  }
 
   if (!NodeEqualChecker().check(expression, other->expression)) {
     kill(VRS_MULTIPLE);

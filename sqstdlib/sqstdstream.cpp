@@ -277,6 +277,17 @@ static SQInteger _stream_writeobject(HSQUIRRELVM v)
 static SQInteger _stream_readobject(HSQUIRRELVM v)
 {
     SETUP_STREAM(v);
+    SQUserPointer tag = nullptr;
+    if (SQ_SUCCEEDED(sq_gettypetag(v, 1, &tag)) && tag == (SQUserPointer)SQSTD_BLOB_TYPE_TAG) {
+        auto *blob = static_cast<SQBlob *>(self);
+        const SQInteger offset = blob->Tell();
+        const auto *data = static_cast<const uint8_t *>(blob->GetBuf()) + offset;
+        const SQInteger consumed = sqstd_try_deserialize_short_string(v, data, blob->Len() - offset);
+        if (consumed != 0) {
+            blob->Seek(consumed, SQ_SEEK_CUR);
+            return 1;
+        }
+    }
     SQObjectPtr availableClasses;
     if (sq_gettop(v) > 1)
         availableClasses = stack_get(v, 2);

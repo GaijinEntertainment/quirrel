@@ -18,9 +18,8 @@ header, when that comment is the better source.
 ## How to read a signature
 
 `HSQUIRRELVM` is a VM handle. `HSQOBJECT` is a handle to a value that can outlive
-the stack. `SQUserPointer` is an opaque `void *`. `SQInteger` and `SQFloat` are
-the integer and float types the VM was built with, so `_SQ64` has to be defined
-the same way in your project as in the library.
+the stack. `SQUserPointer` is an opaque `void *`. `SQInteger` is always a
+signed 64-bit type. `SQFloat` is a 32-bit `float`.
 
 Every function that returns `SQRESULT` reports failure the same way. Test it with
 the two macros only:

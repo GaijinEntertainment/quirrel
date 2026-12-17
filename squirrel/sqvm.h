@@ -27,14 +27,12 @@ void sq_base_register(HSQUIRRELVM v);
 struct SQExceptionTrap{
     SQExceptionTrap() {}
     SQExceptionTrap(SQInteger ss, SQInteger stackbase,SQInstruction *ip, SQInteger ex_target){ _stacksize = ss; _stackbase = stackbase; _ip = ip; _extarget = ex_target;}
-    SQExceptionTrap(SQInteger ss, SQInteger stackbase,SQInstruction *ip, SQInteger ex_target, const SQObjectPtr &cls){ _stacksize = ss; _stackbase = stackbase; _ip = ip; _extarget = ex_target; _exclass = cls;}
     SQExceptionTrap(const SQExceptionTrap &et) { (*this) = et;  }
     SQExceptionTrap &operator=(const SQExceptionTrap &et) = default;
     SQInteger _stackbase;
     SQInteger _stacksize;
     SQInstruction *_ip;
     SQInteger _extarget;
-    SQObjectPtr _exclass; // OT_CLASS catch type for a typed catch clause; OT_NULL is a catch-all
 };
 
 typedef sqvector<SQExceptionTrap> ExceptionsTraps;
@@ -60,10 +58,10 @@ public:
     static void _DebugHookProxy(HSQUIRRELVM v, SQInteger type, const char * sourcename, SQInteger line, const char * funcname);
     // _THROW variants: caller pre-loads `v->_lasterror`; resume jumps to exception_trap.
     // ET_TAILCALL: run the frame that sq_tailcall or SQPreparedCall set up.
-    enum ExecutionType { ET_CALL, ET_RESUME_GENERATOR, ET_RESUME_GENERATOR_THROW, ET_RESUME_VM,ET_RESUME_THROW_VM, ET_TAILCALL };
+    enum ExecutionType { ET_CALL, ET_RESUME_GENERATOR, ET_RESUME_VM,ET_RESUME_THROW_VM, ET_TAILCALL };
     SQVM(SQSharedState *ss);
     ~SQVM();
-    bool Init(SQVM *friendvm, SQInteger stacksize);
+    void Init(SQVM *friendvm, SQInteger stacksize);
 
     template <bool debughookPresent>
     bool Execute(const SQObjectPtr &func, SQInteger nargs, SQInteger stackbase, SQObjectPtr &outres, SQBool invoke_err_handler, ExecutionType et = ET_CALL);
@@ -77,6 +75,8 @@ public:
     //starts a SQUIRREL call in the same "Execution loop"
     template <bool debughookPresent>
     bool StartCall(SQClosure *closure, SQInteger target, SQInteger nargs, SQInteger stackbase, bool tailcall);
+    template <bool debughookPresent>
+    bool CallNonClosure(SQInteger callee, SQInteger stkbase, SQInteger nargs, SQInteger tgt0);
     bool CreateClassInstance(SQClass *theclass, SQObjectPtr &inst, SQObjectPtr &constructor);
     //call a generic closure pure SQUIRREL or NATIVE
     bool Call(const SQObjectPtr &closure, SQInteger nparams, SQInteger stackbase, SQObjectPtr &outres,SQBool invoke_err_handler);
@@ -85,7 +85,7 @@ public:
     bool GetVarTrace(const SQObjectPtr &self, const SQObjectPtr &key, char * buf, int buf_size);
 
     void CallDebugHook(SQInteger type,SQInteger forcedline=0);
-    void CallErrorHandler(const SQObjectPtr &e, const SQObjectPtr &trace);
+    void CallErrorHandler(const SQObjectPtr &error);
     SQInteger GetImpl(const SQObjectPtr &self, const SQObjectPtr &key, SQObjectPtr &dest, SQUnsignedInteger getflags);
     bool Get(const SQObjectPtr &self, const SQObjectPtr &key, SQObjectPtr &dest, SQUnsignedInteger getflags);
     SQInteger FallBackGet(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr &dest);
@@ -100,8 +100,6 @@ public:
     bool StringCat(const SQObjectPtr &str, const SQObjectPtr &obj, SQObjectPtr &dest);
     static bool IsEqual(const SQObject &o1,const SQObject &o2);
     static bool IsInstanceOf(const SQObject &obj, const SQClass *cls);
-    // A catch-all trap (null _exclass) matches anything; a typed trap matches when the thrown value is an instance of its class.
-    bool trapMatches(const SQExceptionTrap &et, const SQObjectPtr &err);
     bool ToString(const SQObjectPtr &o,SQObjectPtr &res);
     SQString *PrintObjVal(const SQObject &o);
 
@@ -128,16 +126,12 @@ public:
     bool NEG_OP(SQObjectPtr &trg,const SQObjectPtr &o1);
     bool CMP_OP(CmpOP op, const SQObjectPtr &o1,const SQObjectPtr &o2,SQObjectPtr &res);
     bool CLOSURE_OP(SQObjectPtr &target, SQFunctionProto *func);
-    bool CLASS_OP(SQObjectPtr &target,SQInteger base);
+    bool CLASS_OP(SQInteger target,SQInteger base);
     //return true if the loop is finished
     static const int FOREACH_NO_MORE_ELEMENTS = 666;
     bool FOREACH_OP(SQObjectPtr &o1,SQObjectPtr &o2,SQObjectPtr &o3,SQObjectPtr &o4,int exitpos,int &jump);
     bool SPREAD_OP(SQObjectPtr &dest,SQObjectPtr &src,SQInteger elementsAfterSpread);
-    bool PLOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr);
     bool DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix);
-#ifdef _DEBUG_DUMP
-    void dumpstack(SQInteger stackbase=-1, bool dumpall = false);
-#endif
 
 #ifndef NO_GARBAGE_COLLECTOR
     void Mark(SQCollectable **chain);
@@ -177,6 +171,8 @@ public:
         _top = newtop;
         return true;
     }
+    // sets the script closure and the result target of the frame that EnterFrame or ReuseFrame made
+    void InitScriptFrame(SQClosure *closure, SQInteger target);
     void LeaveFrame();
     bool ReserveStack(SQInteger newtop)
     {
@@ -224,9 +220,6 @@ public:
     SQOuter *_openouters;
     SQObjectPtr _roottable;
     SQObjectPtr _lasterror;
-    // Origin snapshot for a non-Error async fault, set at exception_trap (where
-    // the value cannot carry its own trace) and consumed by sqasync's runStep.
-    SQObjectPtr _pendingValueFaultTrace;
     SQObjectPtr _errorhandler;
 
     bool _debughook;
@@ -249,8 +242,6 @@ public:
     ExceptionsTraps _etraps;
     CallInfo *ci;
     SQUserPointer _foreignptr;
-    //VMs sharing the same state
-    SQSharedState *_sharedstate;
     SQInteger _nnativecalls;
     SQInteger _nmetamethodscall;
     SQRELEASEHOOK _releasehook;
@@ -303,45 +294,8 @@ private:
     SQClosure *_plainClosure;
 };
 
-// `ip` picks which instruction's line to report; the fault path
-// passes ci._ip - 1 to land on the faulting (or call-site) instruction.
-// funcnameObj/sourceObj alias the live SQString when one exists, so a trace
-// snapshot can reuse it instead of re-interning; OT_NULL when the name is a
-// literal fallback. funcname/source stay a valid C-string view either way.
-struct SQFrameInfo {
-    const char *funcname; const char *source; SQInteger line;
-    SQObject funcnameObj; SQObject sourceObj;
-};
-void sq_get_frame_info(const SQVM::CallInfo &ci, const SQInstruction *ip, SQFrameInfo &out);
-
-// Snapshot the live call stack from v->ci down to its root frame as an array of
-// frame tables, innermost first. Each frame is { func, source, line } plus, when
-// the frame has in-scope locals/captured outers, a `locals` array of per-local
-// records (and a `localsMore` count when the per-frame cap truncates).
-// Tracks each frame's stackbase down the chain so locals read from the right window.
-SQObjectPtr sq_capture_error_trace(SQVM *v);
-
-// Append a captured trace array to buf, one line per frame. A `kind` slot of
-// "taskroot"/"launched" renders as `task root:`/`launched at` (the async tail);
-// otherwise an `awaited` flag picks `awaited at` over plain `at`. Returns true
-// if anything was appended; false (buf untouched) when trace is not an array.
-bool sq_append_error_trace(SQVM *v, const SQObject &trace, sqvector<char> &buf);
-
-// Render a captured trace array (one "at <func> (<source>:<line>)" line per
-// frame) through errfn, under an "ERROR TRACE" header. No-op when trace is not
-// an array.
-void sq_print_error_trace(SQVM *v, const SQObject &trace, SQPRINTFUNCTION errfn);
-
-// Append an `awaited at` frame directly to a raw trace array, read from a
-// suspended generator's saved _ci (and `gen`'s saved _stack, for this hop's
-// locals). The settle-time ancestry walk calls this per parked async ancestor,
-// before gen->Kill(). This is the sole async-fault trace carrier (FutureImpl.faultTrace).
-void sq_append_awaited_frame_to(SQVM *v, SQArray *trace, const SQVM::CallInfo &ci, const SQGenerator *gen);
-
-// Build a tail frame from captured strings (not a live CallInfo). `kind`
-// ("taskroot"/"launched") selects the renderer's prefix and layout; `func` may
-// be an empty string for the launched-from-root case (rendered as <root>).
-SQObjectPtr sq_make_diag_frame(SQVM *v, const SQObjectPtr &source, const SQObjectPtr &func, SQInteger line, const char *kind);
+// Pass ci._ip - 1 for the line of the call instruction.
+void sq_get_frame_info(const SQVM::CallInfo &ci, const SQInstruction *ip, SQStackInfos &out);
 
 // Describe a non-string fault value for a diagnostic line: scalars render with
 // their value ("integer 42", "float 1.5", "bool true", "null"), everything else

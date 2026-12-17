@@ -12,9 +12,11 @@ The build needs python3. It makes the interpreter, then runs it to refresh
 `gen/api_dump.jsonl`; a machine with no toolchain, which is what Read the Docs
 gives the site, warns and renders from the committed dump. `QUIRREL_SQ` in the
 environment is the same as `--sq`, and below `sq` stands for whichever interpreter
-is in use. It replaced a Sphinx site, so `quirrel-cheatsheet.md` next to it is the
-one page that is not part of the site: it is the rule sheet reviewers and agents
-read, and AGENTS.md points at it.
+is in use. It replaced a Sphinx site, so `quirrel-cheatsheet.md` and
+`quirrel-review.md` next to it are the two pages that are not part of the site.
+The first is the rule sheet for agents that write code. The second is for
+reviewers: only what the compiler and the analyzer do not report. AGENTS.md
+points at both.
 
 Use `serve.py`, not `python -m http.server`: on Windows the stock server takes MIME
 types from the registry, where `.js` is often `text/plain`, and a browser refuses to
@@ -52,8 +54,7 @@ unconditionally, whatever the host does.
 
 The same script under `csq-dev` dumps the Dagor module set as well (`dagor.*`,
 `frp`, `DataBlock`, ...), which is how a Dagor script API site can reuse this
-tooling. It is the wrong source for this site: it also carries host-only additions
-such as `async.delay`, which core Quirrel does not have.
+tooling. Use the standalone interpreter for this site to include only core modules.
 
 Output is JSON Lines because the host print function breaks a line longer than 64K.
 

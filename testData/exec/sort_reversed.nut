@@ -58,6 +58,7 @@ show("bool keys", @() names([{ n = "a", ok = false }, { n = "b", ok = true }, { 
   { n = "d", ok = true }].sortby_reversed(@(v) v.ok)))
 show("nullable keys", @() names([{ n = "a", x = 2 }, { n = "b" }, { n = "c", x = 5 }, { n = "d" }, { n = "e", x = 2 }]
   .sortby_reversed(@(v) v?.x)))
+show("field key", @() names([{ n = "a", k = 1 }, { n = "b", k = 2 }, { n = "c", k = 1 }].sortby_reversed("k")))
 show("index param", @() [5, 3, 9].sortby_reversed(@(_v, i) i))
 show("array param", @() [5, 3, 9].sortby_reversed(@(v, _i, arr) arr.len() - v))
 show("comparator ignored with two arguments", @() [3, 1, 2].sort_reversed(@(a, b) b <=> a, "ignored"))
@@ -133,6 +134,7 @@ show("incomparable keys, array unchanged", function() {
   return "no error"
 })
 show("wrong param count", @() [5, 3].sortby_reversed(@(_a, _b, _c, _d) 0))
+show("integer key", @() [5, 3].sortby_reversed(0))
 show("immutable array", @() freeze([3, 1, 2]).sort_reversed())
 show("immutable array, key", @() freeze([3, 1, 2]).sortby_reversed(@(v) v))
 

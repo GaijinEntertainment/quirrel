@@ -107,13 +107,12 @@ inline SQObjectPtr &SQClosure::OuterValue(SQInteger i)
 struct SQGenerator : public CHAINABLE_OBJ
 {
     enum SQGeneratorState{eRunning,eSuspended,eDead};
-    enum ResumeMode{ResumeNormal,ResumeThrow};
 private:
     SQGenerator(SQSharedState *ss,SQClosure *closure) :
       _stack(ss->_alloc_ctx),
       _etraps(ss->_alloc_ctx)
     {
-      _closure=closure;_state=eRunning;_ci._generator=NULL;_yield_arg1=MAX_FUNC_STACKSIZE;INIT_CHAIN();ADD_TO_CHAIN(&_ss(this)->_gc_chain,this);
+      _closure=closure;_state=eRunning;_ci._generator=NULL;INIT_CHAIN();ADD_TO_CHAIN(&_ss(this)->_gc_chain,this);
     }
 public:
     static SQGenerator *Create(SQSharedState *ss,SQClosure *closure){
@@ -133,13 +132,8 @@ public:
         sq_delete(_sharedstate->_alloc_ctx, this,SQGenerator);
     }
 
-    bool Yield(SQVM *v,SQInteger arg1,SQInteger target);
-    // Low-level resume; prefer RunStep, which owns the send/throw delivery.
+    bool Yield(SQVM *v,SQInteger target);
     bool Resume(SQVM *v,SQObjectPtr &dest);
-    // Drive one resume step: deliver payload per mode, run the generator, write
-    // the yielded value into out. Returns false on an unhandled fault, leaving
-    // the thrown value in v->_lasterror.
-    bool RunStep(SQVM *v,SQObjectPtr &out,ResumeMode mode,const SQObjectPtr &payload);
 #ifndef NO_GARBAGE_COLLECTOR
     void Mark(SQCollectable **chain);
     void Finalize(){_stack.resize(0);_closure.Null();}
@@ -150,7 +144,6 @@ public:
     SQVM::CallInfo _ci;
     ExceptionsTraps _etraps;
     SQGeneratorState _state;
-    SQInteger _yield_arg1;
 };
 
 #define _CALC_NATVIVECLOSURE_SIZE(noutervalues) (sizeof(SQNativeClosure) + ((noutervalues)*sizeof(SQObjectPtr)))

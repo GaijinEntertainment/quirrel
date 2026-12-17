@@ -11,15 +11,4 @@ catch (err) {
   println(err)
 }
 
-class CallbackError {}
-
-try {
-  [1].apply(function(_value) {
-    throw CallbackError()
-  })
-}
-catch (CallbackError _err) {
-  println("typed")
-}
-
 println("continued")

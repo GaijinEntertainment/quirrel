@@ -6,7 +6,7 @@ Breaks a Unix time down into calendar and clock fields.
 
 ## Parameters
 
-- `time` - seconds since the epoch to convert; the current time from [time](sym:datetime.time) when omitted
+- `time` - seconds since the epoch as an integer or `math.Int64`. Omitting it uses the current time from [time](sym:datetime.time).
 - `format` - `'u'` selects UTC, anything else selects the local time zone; `'l'` when omitted
 
 ## Return value
@@ -20,6 +20,7 @@ adjusted from the C struct's offset from 1900.
 
 ## Errors
 
+Passing an instance of another class throws `date expects an integer or math.Int64 timestamp`.
 Throws `crt api failure` if the underlying `localtime`/`gmtime` call fails,
 for example a `time` value the platform's calendar cannot represent.
 

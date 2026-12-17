@@ -1,0 +1,14 @@
+base method: 3
+own method: 6
+argument of the base type: 3
+argument of a base at an offset: 7
+argument of another type: THROW Wrong argument type, expected 'Vec', got 'Item'
+native field when the base constructor did not run: THROW native field read on an instance with no native object
+nullable native field when the base constructor did not run: null
+nullable native field again, from the hint: null
+sortby native field when the base constructor did not run: THROW native field read on an instance with no native object
+native method when the base constructor did not run: THROW unconstructed Vec instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)
+argument when the base constructor did not run: THROW unconstructed Vec instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)
+clone when the base constructor did not run: THROW unconstructed Vec instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)
+field value when the base constructor did not run: THROW Error in '_set' metamethod: unconstructed Vec instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)
+field value of another type: THROW Error in '_set' metamethod: wrong type (Vec expected, got Item)

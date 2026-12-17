@@ -4,7 +4,7 @@ let players = [
   { name = "cid", score = 20 },
   { name = "dan", score = 10 }
 ]
-players.sortby_reversed(@(p) p.score)   // bob stays before dan
+players.sortby_reversed("score")        // bob stays before dan
 println(", ".join(players.map(@(p) $"{p.name} {p.score}")))
 
 let words = ["fig", "pear", "banana", "kiwi"]

@@ -150,7 +150,6 @@ SQVM::SQVM(SQSharedState *ss) :
     _stack(ss->_alloc_ctx),
     _etraps(ss->_alloc_ctx)
 {
-    _sharedstate=ss;
     _suspended = SQFalse;
     _suspended_target = -1;
     _suspended_root = SQFalse;
@@ -182,7 +181,6 @@ void SQVM::Finalize()
     if(_openouters) CloseOuters(&_stack._vals[0]);
     _roottable.Null();
     _lasterror.Null();
-    _pendingValueFaultTrace.Null();
     _errorhandler.Null();
     _debughook = false;
     _debughook_native = NULL;
@@ -348,28 +346,6 @@ static inline bool try_num_rel(const SQObjectPtr &a, const SQObjectPtr &b, CmpRe
     return true;
 }
 
-static inline bool try_num_rel(const SQObjectPtr &a, SQInteger b, CmpRel &rel)
-{
-    if (sq_type(a) == OT_INTEGER)
-        rel = cmp_rel(_integer(a), b);
-    else if (sq_type(a) == OT_FLOAT)
-        rel = cmp_rel(_float(a), SQFloat(b));
-    else
-        return false;
-    return true;
-}
-
-static inline bool try_num_rel(const SQObjectPtr &a, SQFloat b, CmpRel &rel)
-{
-    if (sq_type(a) == OT_FLOAT)
-        rel = cmp_rel(_float(a), b);
-    else if (sq_type(a) == OT_INTEGER)
-        rel = cmp_rel(SQFloat(_integer(a)), b);
-    else
-        return false;
-    return true;
-}
-
 bool SQVM::ToString(const SQObjectPtr &o,SQObjectPtr &res)
 {
     char buf[48];
@@ -392,16 +368,8 @@ bool SQVM::ToString(const SQObjectPtr &o,SQObjectPtr &res)
         }
         break;
     case OT_INTEGER: {
-            char *end = buf + sizeof(buf), *p = end;
-            const SQInteger i = _integer(o);
-            SQUnsignedInteger u = i < 0 ? SQUnsignedInteger(0) - SQUnsignedInteger(i) : SQUnsignedInteger(i);
-            do {
-                *--p = char('0' + u % 10);
-                u /= 10;
-            } while (u);
-            if (i < 0)
-                *--p = '-';
-            res = SQString::Create(_ss(this), p, end - p);
+            const SQIntegerString digits(_integer(o));
+            res = SQString::Create(_ss(this), digits.data(), digits.size());
             return true;
         }
     case OT_BOOL:
@@ -457,7 +425,7 @@ bool SQVM::TypeOf(const SQObjectPtr &obj1,SQObjectPtr &dest)
     return true;
 }
 
-bool SQVM::Init(SQVM *friendvm, SQInteger stacksize)
+void SQVM::Init(SQVM *friendvm, SQInteger stacksize)
 {
     _stack.resize(stacksize + STACK_GROW_THRESHOLD);
     _alloccallsstacksize = 4;
@@ -481,11 +449,26 @@ bool SQVM::Init(SQVM *friendvm, SQInteger stacksize)
         _get_current_thread_id_func = friendvm->_get_current_thread_id_func;
         _watchdog_hook = friendvm->_watchdog_hook;
     }
-
-
-    return true;
 }
 
+
+// The CALL handler enters the frame without StartCall when this is true, thus it must be false
+// for each call that a rule of StartCall applies to
+static inline bool needs_no_call_rules(const SQClosure *closure, SQInteger nargs)
+{
+    const SQFunctionProto *func = closure->_function;
+    return !func->_varparams && !func->_bgenerator && func->_nparameters == nargs && !closure->_env
+        && (!SQ_RUNTIME_TYPE_CHECK || !func->_param_type_masks);
+}
+
+inline void SQVM::InitScriptFrame(SQClosure *closure, SQInteger target)
+{
+    SQFunctionProto *func = closure->_function;
+    ci->_closure  = closure;
+    ci->_literals = func->_literals;
+    ci->_ip       = func->_instructions;
+    ci->_target   = (SQInt32)target;
+}
 
 template <bool debughookPresent>
 bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQInteger stackbase,bool tailcall)
@@ -507,7 +490,6 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
             return false;
         }
 
-        //dumpstack(stackbase);
         SQInteger nvargs = nargs - paramssize;
         SQObjectPtr arrPtr(SQArray::Create(_ss(this),nvargs));
         SQArray *arr = _array(arrPtr);
@@ -531,7 +513,6 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
 
         }
         _stack._vals[stackbase+paramssize] = arrPtr;
-        //dumpstack(stackbase);
     }
     else if (paramssize != nargs) {
         SQInteger ndef = func->_ndefaultparams;
@@ -574,10 +555,7 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
     if (!entered)
         return false;
 
-    ci->_closure  = closure;
-    ci->_literals = func->_literals;
-    ci->_ip       = func->_instructions;
-    ci->_target   = (SQInt32)target;
+    InitScriptFrame(closure, target);
     if constexpr (debughookPresent)
     {
         if (_debughook) {
@@ -586,24 +564,12 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
     }
 
     if (closure->_function->_bgenerator) {
-        SQFunctionProto *f = closure->_function;
-        // RAII handle: an early return below would leak gen (refcount is 0 until assigned).
         SQObjectPtr genPtr(SQGenerator::Create(_ss(this), closure));
-        SQGenerator *gen = _generator(genPtr);
-        if(!gen->Yield(this,MAX_FUNC_STACKSIZE,f->_stacksize))
+        if(!_generator(genPtr)->Yield(this,closure->_function->_stacksize))
             return false;
         SQObjectPtr temp;
         Return<debughookPresent>(1, target, temp);
-        if (f->_isAsync) {
-            // Use a local SQObjectPtr: wrap_generator pushes onto the VM stack,
-            // which can reallocate _stack._vals and invalidate a slot reference.
-            SQObjectPtr taskFuture;
-            if (SQ_FAILED(sqasync::wrap_generator(this, gen, taskFuture)))
-                return false;
-            _stack._vals[_stackbase + target] = taskFuture;
-        } else {
-            _stack._vals[_stackbase + target] = genPtr;
-        }
+        _stack._vals[_stackbase + target] = genPtr;
     }
 
 
@@ -647,15 +613,6 @@ bool SQVM::Return(SQInteger _arg0, SQInteger _arg1, SQObjectPtr &retval)
 
 #define _RET_ON_FAIL(exp) { if(!exp) return false; }
 
-bool SQVM::PLOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr)
-{
-    SQObjectPtr trg;
-    _RET_ON_FAIL(ARITH_OP( op , trg, a, incr));
-    target = a;
-    a = trg;
-    return true;
-}
-
 bool SQVM::DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix)
 {
     if (self._flags & SQOBJ_FLAG_IMMUTABLE) {
@@ -673,10 +630,13 @@ bool SQVM::DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjec
             instanceValue = instance->_values + _member_idx(n->val);
         else if (n && _isnativefield(n->val)) {
             // read -> arith -> write back for native fields
-            instance->GetNativeField(_member_idx(n->val), tmp);
+            if (!instance->GetNativeField(_member_idx(n->val), tmp)) {
+                Raise_Error("%s", SQInstance::NativeFieldGetError());
+                return false;
+            }
             _RET_ON_FAIL(ARITH_OP(op, target, tmp, incr))
             if (!instance->SetNativeField(_member_idx(n->val), target)) {
-                Raise_Error("type mismatch in native field assignment");
+                Raise_Error("%s", instance->NativeFieldSetError());
                 return false;
             }
             if (postfix)
@@ -702,6 +662,9 @@ bool SQVM::DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjec
         //Basically FallbackGet/FallbackSet
         if (!Get(tself, tkey, tmp, 0)) { return false; }
     }
+    // An op on a value that is not a number can run script code, which can move a table or array slot
+    if (instanceValue && sq_type(tself) != OT_INSTANCE && !(sq_isnumeric(tmp) && sq_isnumeric(incr)))
+        instanceValue = nullptr;
     _RET_ON_FAIL(ARITH_OP( op , target, tmp, incr))
     if (instanceValue)
         *instanceValue = target;
@@ -718,7 +681,6 @@ bool SQVM::DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjec
 #define arg2 (_i_._arg2)
 #define arg3 (_i_._arg3)
 #define sarg3 ((SQInteger)((signed char)_i_._arg3))
-#define sarg0 ((SQInteger)((signed char)_i_._arg0))
 
 SQRESULT SQVM::Suspend()
 {
@@ -777,7 +739,8 @@ bool SQVM::FOREACH_OP(SQObjectPtr &o1,SQObjectPtr &o2,SQObjectPtr
         if ((nrefidx = _instance(o1)->_class->_members->Next(false, o4, o2, o3)) == -1)
           _FINISH(exitpos);
 
-        _instance(o1)->Get(o2, o3);
+        // Next gives the member index as the value: no second lookup by key
+        _instance(o1)->GetMember(_integer(o3), o3);
 
         _CHECK_FREEZE();
         o4 = (SQInteger)nrefidx;
@@ -921,7 +884,7 @@ bool SQVM::CLOSURE_OP(SQObjectPtr &target, SQFunctionProto *func)
 }
 
 
-bool SQVM::CLASS_OP(SQObjectPtr &target,SQInteger baseclass)
+SQ_NOINLINE bool SQVM::CLASS_OP(SQInteger target,SQInteger baseclass)
 {
     SQClass *base = NULL;
     if (baseclass != -1) {
@@ -934,7 +897,7 @@ bool SQVM::CLASS_OP(SQObjectPtr &target,SQInteger baseclass)
     SQClass *cls = SQClass::Create(this, base);
     if (!cls)
         return false;
-    target = cls;
+    _stack._vals[_stackbase + target] = cls;
     return true;
 }
 
@@ -959,7 +922,7 @@ bool SQVM::IsFalse(const SQObject &o)
 {
     return _rawval(o) == 0 ||
         (sq_type(o) == OT_FLOAT && _float(o) == SQFloat(0.0)) ||
-        (sq_type(o) == OT_INTEGER && _integer(o) == 0); // should be optimized out if _SQ64 && sizeof(SQInteger) == 8
+        (sq_type(o) == OT_INTEGER && _integer(o) == 0);
 }
 
 bool SQVM::IsInstanceOf(const SQObject &obj, const SQClass *cls)
@@ -980,13 +943,6 @@ bool SQVM::IsInstanceOf(const SQObject &obj, const SQClass *cls)
         return false;
 }
 
-bool SQVM::trapMatches(const SQExceptionTrap &et, const SQObjectPtr &err)
-{
-    if (sq_type(et._exclass) == OT_NULL)
-        return true;
-    return IsInstanceOf(err, _class(et._exclass));
-}
-
 #if defined(SQ_USED_MEM_COUNTER_DECL)
   SQ_USED_MEM_COUNTER_DECL
 #endif
@@ -1004,11 +960,8 @@ bool SQVM::trapMatches(const SQExceptionTrap &et, const SQObjectPtr &err)
         } \
     } while (0)
 #else
-#define SQ_WATCHDOG_CHECK()
+#define SQ_WATCHDOG_CHECK() ((void)0)
 #endif
-
-
-extern SQInstructionDesc g_InstrDesc[];
 
 // Defined before Execute/CallNative so both inline it within this TU.
 inline bool SQVM::CheckNativeParamTypes(SQNativeClosure *nclosure, SQInteger base, SQInteger nargs)
@@ -1056,6 +1009,81 @@ SQ_NOINLINE void SQVM::RaiseFastcallError(SQNativeClosure *nclosure, SQInteger b
         Raise_Error(_lasterror);
 }
 
+// The call opcodes for a callee that is not a closure: a class or an instance with _call.
+// The caller syncs the ip before and reloads it after: a script constructor enters its frame here.
+template <bool debughookPresent>
+SQ_NOINLINE bool SQVM::CallNonClosure(SQInteger callee, SQInteger stkbase, SQInteger nargs, SQInteger tgt0)
+{
+    SQObjectPtr clo = _stack._vals[_stackbase + callee];
+    switch (sq_type(clo)) {
+    case OT_CLASS: {
+        SQClass *theclass = _class(clo);
+
+        if (theclass->_is_builtin_type) {
+            // For built-in types, call the constructor directly (no instance creation)
+            SQObjectPtr ctor;
+            if (!theclass->GetConstructor(ctor)) {
+                Raise_Error("built-in type '%s' has no constructor", IdType2Name(theclass->_builtin_type_id));
+                return false;
+            }
+
+            assert(sq_type(ctor) == OT_NATIVECLOSURE);
+            _stack._vals[stkbase].Null();  // 'this'
+            bool dummy;
+            if (!CallNative(_nativeclosure(ctor), nargs, stkbase, ctor, tgt0, dummy, dummy))
+                return false;
+            if (tgt0 != -1)
+                _stack._vals[_stackbase + tgt0] = ctor;
+            return true;
+        }
+        // Regular script class - create instance then call constructor
+        SQObjectPtr inst, ctor;
+        if (!CreateClassInstance(theclass, inst, ctor))
+            return false;
+        if (tgt0 != -1)
+            _stack._vals[_stackbase + tgt0] = inst;
+        switch (sq_type(ctor)) {
+            case OT_CLOSURE:
+                _stack._vals[stkbase] = inst;
+                return StartCall<debughookPresent>(_closure(ctor), -1, nargs, stkbase, false);
+            case OT_NATIVECLOSURE: {
+                bool dummy;
+                _stack._vals[stkbase] = inst;
+                return CallNative(_nativeclosure(ctor), nargs, stkbase, ctor, -1, dummy, dummy);
+            }
+            case OT_NULL:
+                if (nargs > 1) {
+                    Raise_Error("cannot call default constructor with arguments");
+                    return false;
+                }
+                return true;
+            default:
+                // cannot happen, but still...
+                assert(!"invalid constructor type");
+                Raise_Error("invalid constructor type %s", IdType2Name(sq_type(ctor)));
+                return false;
+        }
+    }
+    case OT_INSTANCE: {
+        SQObjectPtr mmclosure;
+        if (_instance(clo)->GetMetaMethod(MT_CALL, mmclosure)) {
+            Push(clo);
+            for (SQInteger i = 0; i < nargs; i++) Push(_stack._vals[stkbase + i]);
+            if (!CallMetaMethod(mmclosure, MT_CALL, nargs + 1, clo))
+                return false;
+            if (tgt0 != -1)
+                _stack._vals[_stackbase + tgt0] = clo;
+            return true;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    Raise_Error("attempt to call '%s'", GetTypeName(clo));
+    return false;
+}
+
 template <bool debughookPresent>
 bool SQVM::Execute(const SQObjectPtr &closure, SQInteger nargs, SQInteger stackbase,SQObjectPtr &outres, SQBool invoke_err_handler,ExecutionType et)
 {
@@ -1085,7 +1113,7 @@ bool SQVM::Execute(const SQObjectPtr &closure, SQInteger nargs, SQInteger stackb
             temp_reg = closure;
             if(!StartCall<debughookPresent>(_closure(temp_reg), _top - nargs, nargs, stackbase, false)) {
                 //call the handler if there are no calls in the stack, if not relies on the previous node
-                if(ci == NULL) CallErrorHandler(_lasterror, SQObjectPtr());
+                if(ci == NULL) CallErrorHandler(_lasterror);
                 return false;
             }
             if(_callsstacksize == prevci_idx) {
@@ -1099,15 +1127,11 @@ bool SQVM::Execute(const SQObjectPtr &closure, SQInteger nargs, SQInteger stackb
             ci->_root = SQTrue;
             break;
         case ET_RESUME_GENERATOR:
-        case ET_RESUME_GENERATOR_THROW:
-            // The _THROW variant raises the caller's pre-loaded `_lasterror` at
-            // the resumed await point, mirroring ET_RESUME_THROW_VM below.
             if(!_generator(closure)->Resume(this, outres)) {
                 return false;
             }
             ci->_root = SQTrue;
             traps += ci->_etraps;
-            if(et == ET_RESUME_GENERATOR_THROW) { goto exception_trap; }
             break;
         case ET_RESUME_VM:
         case ET_RESUME_THROW_VM:
@@ -1149,8 +1173,6 @@ exception_restore:
             }
 
             const SQInstruction &_i_ = *_ip++;
-            //dumpstack(_stackbase);
-            //printf("\n%s[%d] %s %d %d %d %d\n",_stringval(_closure(ci->_closure)->_function->_name), ci->_ip-1-_closure(ci->_closure)->_function->_instructions,g_InstrDesc[_i_.op].name,arg0,arg1,arg2,arg3);
             SQ_VM_DISPATCH(_i_.op)
             {
             SQ_VM_LBL_OP_DATA_NOP: continue;
@@ -1160,11 +1182,7 @@ exception_restore:
                 STK(arg2) = STK(arg3);
                 continue;
             SQ_VM_LBL_OP_LOADINT:
-#ifndef _SQ64
-                TARGET = (SQInteger)arg1; continue;
-#else
                 TARGET = (SQInteger)((SQInt32)arg1); continue;
-#endif
             SQ_VM_LBL_OP_LOADFLOAT: TARGET = farg1; continue;
             SQ_VM_LBL_OP_DLOAD: TARGET = ci->_literals[arg1]; STK(arg2) = ci->_literals[arg3];continue;
             SQ_VM_LBL_OP_TAILCALL:{
@@ -1251,6 +1269,17 @@ exception_restore:
                     // No counted copy of a closure or a native: its slot is below the new frame,
                     // thus it keeps the callee alive until ci->_closure takes it
                     if (sq_type(STK(arg1)) == OT_CLOSURE) {
+                        if constexpr (!debughookPresent) {
+                            SQClosure *closure = _closure(STK(arg1));
+                            if (SQ_LIKELY(needs_no_call_rules(closure, arg3))) {
+                                const SQInteger newbase = _stackbase + arg2;
+                                SYNC_IP();
+                                _GUARD(EnterFrame(newbase, newbase + closure->_function->_stacksize));
+                                InitScriptFrame(closure, tgt0);
+                                RELOAD_IP();
+                                continue;
+                            }
+                        }
                         SYNC_IP();
                         _GUARD(StartCall<debughookPresent>(_closure(STK(arg1)), tgt0, arg3, _stackbase+arg2, false));
                         RELOAD_IP();
@@ -1277,110 +1306,39 @@ exception_restore:
                         RELOAD_IP();
                         continue;
                     }
-                    SQObjectPtr clo = STK(arg1);
-                    bool nullcall = (_i_.op == _OP_NULLCALL);
-                    switch (sq_type(clo)) {
-                    case OT_CLASS:{
-                        SQClass *theclass = _class(clo);
-
-                        if (theclass->_is_builtin_type) {
-                            // For built-in types, call the constructor directly (no instance creation)
-                            SQObjectPtr ctor;
-                            if (!theclass->GetConstructor(ctor)) {
-                                Raise_Error("built-in type '%s' has no constructor", IdType2Name(theclass->_builtin_type_id));
-                                SQ_THROW();
-                            }
-
-                            assert(sq_type(ctor) == OT_NATIVECLOSURE);
-                            SQInteger stkbase = _stackbase+arg2;
-                            _stack._vals[stkbase].Null();  // 'this'
-                            bool dummy;
-                            SYNC_IP();
-                            _GUARD(CallNative(_nativeclosure(ctor), arg3, stkbase, ctor, tgt0, dummy, dummy));
-                            RELOAD_STK();
-                            if (tgt0 != -1) {
-                                STK(tgt0) = ctor;
-                            }
-                        } else {
-                            // Regular script class - create instance then call constructor
-                            SQObjectPtr inst, ctor;
-                            _GUARD(CreateClassInstance(theclass,inst,ctor));
-                            if(tgt0 != -1) {
-                                STK(tgt0) = inst;
-                            }
-                            SQInteger stkbase;
-                            switch(sq_type(ctor)) {
-                                case OT_CLOSURE:
-                                    stkbase = _stackbase+arg2;
-                                    _stack._vals[stkbase] = inst;
-                                    SYNC_IP();
-                                    _GUARD(StartCall<debughookPresent>(_closure(ctor), -1, arg3, stkbase, false));
-                                    RELOAD_IP();
-                                    break;
-                                case OT_NATIVECLOSURE:
-                                    bool dummy;
-                                    stkbase = _stackbase+arg2;
-                                    _stack._vals[stkbase] = inst;
-                                    SYNC_IP();
-                                    _GUARD(CallNative(_nativeclosure(ctor), arg3, stkbase, ctor, -1, dummy, dummy));
-                                    RELOAD_STK();
-                                    break;
-                                case OT_NULL:
-                                    if (arg3 > 1) {
-                                        Raise_Error("cannot call default constructor with arguments");
-                                        SQ_THROW();
-                                    }
-                                    break;
-                                default:
-                                    // cannot happen, but still...
-                                    assert(!"invalid constructor type");
-                                    Raise_Error("invalid constructor type %s", IdType2Name(sq_type(ctor)));
-                                    SQ_THROW();
-                                    break;
-                            }
-                        }
-                        }
-                        break;
-                    case OT_INSTANCE:{
-                        SQObjectPtr mmclosure;
-                        if(_instance(clo)->GetMetaMethod(MT_CALL,mmclosure)) {
-                            Push(clo);
-                            for (SQInteger i = 0; i < arg3; i++) Push(STK(arg2 + i));
-                            if(!CallMetaMethod(mmclosure, MT_CALL, arg3+1, clo)) SQ_THROW();
-                            RELOAD_STK();
-                            if(tgt0 != -1) {
-                                STK(tgt0) = clo;
-                            }
-                            break;
-                        }
-
-                        //Raise_Error("attempt to call '%s'", GetTypeName(clo));
-                        //SQ_THROW();
-                      }
-                    default:
-                        if (nullcall && sq_type(clo)==OT_NULL) {
-                            if(tgt0 != -1) {
-                                STK(tgt0).Null();
-                            }
-                        } else {
-                            Raise_Error("attempt to call '%s'", GetTypeName(clo));
-                            SQ_THROW();
-                        }
+                    if (_i_.op == _OP_NULLCALL && sq_type(STK(arg1)) == OT_NULL) {
+                        if (tgt0 != -1)
+                            STK(tgt0).Null();
+                        continue;
                     }
+                    SYNC_IP();
+                    _GUARD(CallNonClosure<debughookPresent>(arg1, _stackbase + arg2, arg3, tgt0));
+                    RELOAD_IP();
                 }
                   continue;
             SQ_VM_LBL_OP_PREPCALL:
             SQ_VM_LBL_OP_PREPCALLK: {
                     SQObjectPtr &key = _i_.op == _OP_PREPCALLK?(ci->_literals)[arg1]:STK(arg1);
                     SQObjectPtr &o = STK(arg2);
-                    if (!Get(o, key, temp_reg,0)) {
+                    SQUnsignedInteger getFlagsByOp = (arg3 & OP_GET_FLAG_ALLOW_TYPE_METHODS) ? 0 : GET_FLAG_NO_TYPE_METHODS;
+                    if (arg3 & OP_GET_FLAG_TYPE_METHODS_ONLY)
+                        getFlagsByOp |= GET_FLAG_TYPE_METHODS_ONLY;
+                    if (arg3 & OP_GET_FLAG_NO_ERROR) {
+                        // a missing function is null, and _OP_NULLCALL then skips the call
+                        SQInteger fb = GetImpl(o, key, temp_reg, GET_FLAG_DO_NOT_RAISE_ERROR | getFlagsByOp);
+                        if (fb == SLOT_STATUS_ERROR)
+                            SQ_THROW();
+                        if (fb != SLOT_STATUS_OK)
+                            temp_reg.Null();
+                    } else if (!Get(o, key, temp_reg, getFlagsByOp)) {
                         SQ_THROW();
                     }
-                    STK(arg3) = o;
+                    STK(arg0 + 1) = o;
                     _Swap(TARGET,temp_reg);//TARGET = temp_reg;
                 }
                 continue;
-            SQ_VM_LBL_OP_GETK:{
+            SQ_VM_LBL_OP_GETK: {
+                // _OP_GET_LITERAL jumps here with the same operands, so do not read _i_.op
                 SQUnsignedInteger getFlagsByOp = (arg3 & OP_GET_FLAG_ALLOW_TYPE_METHODS) ? 0 : GET_FLAG_NO_TYPE_METHODS;
                 if (arg3 & OP_GET_FLAG_TYPE_METHODS_ONLY)
                     getFlagsByOp |= GET_FLAG_TYPE_METHODS_ONLY;
@@ -1449,7 +1407,7 @@ exception_restore:
                         if (_isfieldi(memberIdx))
                             instance->SetMemberField(memberIdx, val);
                         else if (SQ_UNLIKELY(!instance->SetNativeField(_member_idxi(memberIdx), val))) {
-                            Raise_Error("type mismatch in native field assignment");
+                            Raise_Error("%s", instance->NativeFieldSetError());
                             SQ_THROW();
                         }
                     } else {
@@ -1504,17 +1462,15 @@ exception_restore:
             SQ_VM_LBL_OP_GET_LITERAL:{
                 uint64_t *__restrict hintP = ((uint64_t*__restrict )(_ip++)); //-V1032
                 uint64_t hint = *hintP;
-                const SQUnsignedInteger getFlagsByOp = GET_FLAG_NO_TYPE_METHODS;
                 const SQObjectPtr &__restrict from = STK(arg2), &__restrict key = ci->_literals[arg1];
+                const bool noError = (arg3 & OP_GET_FLAG_NO_ERROR) != 0;
                 auto sqType = sq_type(from);
 
-                //Or we can disallow table access by table.key
                 if (sqType == OT_INSTANCE)
                 {
                     const SQInstance *__restrict instance = _instance(from);
                     const SQClass *__restrict classType = instance->_class;
                     uint32_t memberIdx;
-                    //todo:key is string literal, so we better store it's index in literal, or it's hash, rather than use SQObjectPtr from generated previous LOAD command
                     const SQTable *__restrict members = classType->_members;
                     //some class ID. Ideally it is 32bit key, which is correct only when locked
                     //we can achieve that. When unlocked - class has _locked == 0. When _locked != 0, it is class Index+1 in VM (can be just some hash_set, or even just 32 bit hash from pointer)
@@ -1535,25 +1491,35 @@ exception_restore:
                     }
                     if (SQ_LIKELY(memberIdx != 0u))
                     {
-                        instance->GetMember(memberIdx, temp_reg);
+                        if (SQ_UNLIKELY(!instance->GetMember(memberIdx, temp_reg)) && !noError) {
+                            Raise_Error("%s", SQInstance::NativeFieldGetError());
+                            SQ_THROW();
+                        }
+                        propagate_immutable(from, temp_reg);
                     } else {
                         SQInteger fb = FallBackGet(from,key,temp_reg);
-                        if (SQ_UNLIKELY(fb != SLOT_STATUS_OK)) {
+                        if (SQ_LIKELY(fb == SLOT_STATUS_OK))
+                            propagate_immutable(from, temp_reg);
+                        else if (fb == SLOT_STATUS_NO_MATCH && noError)
+                            temp_reg.Null();
+                        else {
                             if (fb == SLOT_STATUS_NO_MATCH)
                                 Raise_IdxError(key);
                             SQ_THROW();
                         }
                     }
-                    propagate_immutable(from, temp_reg);
+                    _Swap(TARGET,temp_reg);//TARGET = temp_reg;
+                    continue;
                 }
-                else if (sqType == OT_TABLE)
+                if (sqType == OT_TABLE)
                 {
                     SQTable *__restrict tbl = _table(from);
                     uint64_t cid = tbl->_classTypeId;
+                    const bool sameClass = (cid & TBL_CLASS_CLASS_MASK) == (hint & TBL_CLASS_CLASS_MASK);
                     SQTable::_HashNode *node = nullptr;
 
                     if (SQ_LIKELY(cid)) {
-                        if (SQ_LIKELY((cid & TBL_CLASS_CLASS_MASK) == (hint & TBL_CLASS_CLASS_MASK))) {
+                        if (SQ_LIKELY(sameClass)) {
                             node = tbl->GetNodeFromTypeHint(hint, key);
                         } else {
                             node = tbl->_GetStr(_rawval(key), _string(key)->_hash & tbl->_numofnodes_minus_one);
@@ -1569,21 +1535,17 @@ exception_restore:
                         assign_get_result(TARGET, _realval(node->val), sq_objflags(from) & SQOBJ_FLAG_IMMUTABLE);
                         continue;
                     }
-                    else {
-                        // fallback no unoptimized version
-                        if (!Get(from, key, temp_reg, getFlagsByOp)) {
-                            SQ_THROW();
-                        }
+                    if (noError && cid && !sameClass) {
+                        TARGET.Null();
+                        continue;
                     }
                 }
-                else
+                else if (sqType == OT_NULL && noError)
                 {
-                    if (!Get(from, key, temp_reg, getFlagsByOp)) {
-                        SQ_THROW();
-                    }
+                    TARGET.Null();
+                    continue;
                 }
-                _Swap(TARGET,temp_reg);//TARGET = temp_reg;
-                continue;
+                goto SQ_VM_LBL_OP_GETK;
             }
             SQ_VM_LBL_OP_GET:{
                 SQUnsignedInteger getFlagsByOp = (arg3 & OP_GET_FLAG_ALLOW_TYPE_METHODS) ? 0 : GET_FLAG_NO_TYPE_METHODS;
@@ -1659,7 +1621,12 @@ exception_restore:
             }
             continue;
             SQ_VM_LBL_OP_DMOVE: STK(arg0) = STK(arg1); STK(arg2) = STK(arg3); continue;
-            SQ_VM_LBL_OP_JMP: _ip += sarg1; continue;
+            SQ_VM_LBL_OP_JMP:
+                // a loop back-edge: while (true) has no test, and the JCMP at the top of a while jumps only on exit
+                if (sarg1 < 0)
+                    SQ_WATCHDOG_CHECK();
+                _ip += sarg1;
+                continue;
             SQ_VM_LBL_OP_JCMP: {
                 CmpRel rel;
                 if (SQ_UNLIKELY(!try_num_rel(STK(arg2), STK(arg0), rel))) {
@@ -1683,32 +1650,6 @@ exception_restore:
                 if (jcmp_jump_rels(arg3) & rel) {
                     SQ_WATCHDOG_CHECK();
                     _ip += sarg1;
-                }
-                }
-                continue;
-            SQ_VM_LBL_OP_JCMPI: {
-                CmpRel rel;
-                if (SQ_UNLIKELY(!try_num_rel(STK(arg2), SQInteger(sarg1), rel))) {
-                    SQInteger r;
-                    _GUARD(ObjCmp(STK(arg2), SQObjectPtr(SQInteger(sarg1)), r));
-                    rel = cmp_rel(r, SQInteger(0));
-                }
-                if (jcmp_jump_rels(arg3) & rel) {
-                    SQ_WATCHDOG_CHECK();
-                    _ip += sarg0;
-                }
-                }
-                continue;
-            SQ_VM_LBL_OP_JCMPF: {
-                CmpRel rel;
-                if (SQ_UNLIKELY(!try_num_rel(STK(arg2), SQFloat(farg1), rel))) {
-                    SQInteger r;
-                    _GUARD(ObjCmp(STK(arg2), SQObjectPtr(SQFloat(farg1)), r));
-                    rel = cmp_rel(r, SQInteger(0));
-                }
-                if (jcmp_jump_rels(arg3) & rel) {
-                    SQ_WATCHDOG_CHECK();
-                    _ip += sarg0;
                 }
                 }
                 continue;
@@ -1736,9 +1677,9 @@ exception_restore:
             continue;
             SQ_VM_LBL_OP_NEWOBJ:
                 switch(arg3) {
-                    case NEWOBJ_TABLE: TARGET = SQTable::Create(_ss(this), arg1 ? arg1 + 1 : 0); continue;
+                    case NEWOBJ_TABLE: TARGET = SQTable::Create(_ss(this), arg1); continue;
                     case NEWOBJ_ARRAY: TARGET = SQArray::Create(_ss(this), 0); _array(TARGET)->Reserve(arg1); continue;
-                    case NEWOBJ_CLASS: _GUARD(CLASS_OP(TARGET,arg1)); continue;
+                    case NEWOBJ_CLASS: SYNC_IP(); _GUARD(CLASS_OP(arg0,arg1)); RELOAD_STK(); continue;
                     default: assert(0); continue;
                 }
             SQ_VM_LBL_OP_APPENDARRAY:
@@ -1754,11 +1695,7 @@ exception_restore:
                     val = ci->_literals[arg1]; break;
                 case AAT_INT:
                     val._type = OT_INTEGER;
-#ifndef _SQ64
-                    val._unVal.nInteger = (SQInteger)arg1;
-#else
                     val._unVal.nInteger = (SQInteger)((SQInt32)arg1);
-#endif
                     break;
                 case AAT_FLOAT:
                     val._type = OT_FLOAT;
@@ -1776,41 +1713,15 @@ exception_restore:
             SQ_VM_LBL_OP_SPREAD:
                 _GUARD(SPREAD_OP(STK(arg0), STK(arg1), arg2));
                 continue;
-            SQ_VM_LBL_OP_COMPARITH:
-            SQ_VM_LBL_OP_COMPARITH_K: {
+            SQ_VM_LBL_OP_COMPARITH: {
                 SQInteger selfidx = (((SQUnsignedInteger)arg1&0xFFFF0000)>>16);
-                _GUARD(DerefInc(arg3, TARGET, STK(selfidx), _i_.op == _OP_COMPARITH_K ? ci->_literals[arg2] : STK(arg2), STK(arg1&0x0000FFFF), false));
+                _GUARD(DerefInc(arg3, TARGET, STK(selfidx), STK(arg2), STK(arg1&0x0000FFFF), false));
                 }
                 continue;
             SQ_VM_LBL_OP_INC:
             SQ_VM_LBL_OP_PINC: {
                 SQObjectPtr o(sarg3 < 0 ? -sarg3 : sarg3);
                 _GUARD(DerefInc(sarg3 < 0 ? '-' : '+',TARGET, STK(arg1), STK(arg2), o, _i_.op == _OP_PINC));
-                } continue;
-            SQ_VM_LBL_OP_INCL: {
-                SQObjectPtr &a = STK(arg1);
-                if(sq_type(a) == OT_INTEGER) {
-                    a._unVal.nInteger = _integer(a) + sarg3;
-                }
-                else if(sarg3 < 0) {
-                    SQObjectPtr o(-sarg3);
-                    _ARITH_(-,a,a,o);
-                }
-                else {
-                    SQObjectPtr o(sarg3);
-                    _ARITH_(+,a,a,o);
-                }
-                } continue;
-            SQ_VM_LBL_OP_PINCL: {
-                SQObjectPtr &a = STK(arg1);
-                if(sq_type(a) == OT_INTEGER) {
-                    TARGET = a;
-                    a._unVal.nInteger = _integer(a) + sarg3;
-                }
-                else {
-                    SQObjectPtr o(sarg3 < 0 ? -sarg3 : sarg3);
-                    _GUARD(PLOCAL_INC(sarg3 < 0 ? '-' : '+',TARGET, STK(arg1), o));
-                }
                 } continue;
             SQ_VM_LBL_OP_CMP: {
                 CmpRel rel;
@@ -1874,9 +1785,8 @@ exception_restore:
             SQ_VM_LBL_OP_YIELD:{
                 if(ci->_generator) {
                     if(sarg1 != MAX_FUNC_STACKSIZE) temp_reg = STK(arg1);
-                    if (_openouters) CloseOuters(_stkbase);
                     SYNC_IP();
-                    _GUARD(ci->_generator->Yield(this,sarg1,arg2));
+                    _GUARD(ci->_generator->Yield(this,arg2));
                     traps -= ci->_etraps;
                     if(sarg1 != MAX_FUNC_STACKSIZE) _Swap(STK(arg1),temp_reg);//STK(arg1) = temp_reg;
                 }
@@ -1919,7 +1829,21 @@ exception_restore:
             SQ_VM_LBL_OP_FOREACH:{
                 const int jumpToBodyOffset = sarg1;
                 auto &arg0Stack = STK(arg0);
-                const bool isGenerator = sq_type(arg0Stack) == OT_GENERATOR;
+                const SQObjectType containerType = sq_type(arg0Stack);
+                // Arrays and tables step here, not in FOREACH_OP: the call costs more than the step
+                if (containerType == OT_ARRAY || containerType == OT_TABLE) {
+                    SQObjectPtr &key = STK(arg2), &val = STK(arg2+1), &cursor = STK(arg2+2);
+                    SQInteger next = containerType == OT_ARRAY ? _array(arg0Stack)->Next(cursor, key, val)
+                                                               : _table(arg0Stack)->Next(false, cursor, key, val);
+                    if (next != -1) {
+                        propagate_immutable(arg0Stack, key);
+                        propagate_immutable(arg0Stack, val);
+                        cursor = next;
+                        _ip += jumpToBodyOffset;
+                    }
+                    continue;
+                }
+                const bool isGenerator = containerType == OT_GENERATOR;
                 if (isGenerator)
                     _ip += jumpToBodyOffset - 1;  // so generator will resume at postforeach
                 SYNC_IP();
@@ -1935,16 +1859,7 @@ exception_restore:
             SQ_VM_LBL_OP_CLONE: _GUARD(Clone(STK(arg1), TARGET)); continue;
             SQ_VM_LBL_OP_TYPEOF: _GUARD(TypeOf(STK(arg1), TARGET)) continue;
             SQ_VM_LBL_OP_PUSHTRAP:{
-                SQObjectPtr exclass; // OT_NULL stays a catch-all
-                if (arg3) {
-                    SQObjectPtr &c = STK(arg2);
-                    if (sq_type(c) != OT_CLASS) {
-                        Raise_Error("catch type must be a class, got %s", GetTypeName(c));
-                        SQ_THROW();
-                    }
-                    exclass = c;
-                }
-                _etraps.push_back(SQExceptionTrap(_top,_stackbase, _ip+arg1, arg0, exclass)); traps++;
+                _etraps.push_back(SQExceptionTrap(_top,_stackbase, _ip+arg1, arg0)); traps++;
                 ci->_etraps++;
                               }
                 continue;
@@ -1987,76 +1902,27 @@ exception_restore:
 exception_trap:
     {
         SQObjectPtr currerror = _lasterror;
-//      dumpstack(_stackbase);
         SQInteger last_top = _top;
 
-        // Snapshot the origin before the unwind for sqasync's fault carrier, when
-        // an async step is on the stack: the ci chain is still live here, the unwind
-        // below destroys the inner frames, and the thrown value carries no trace of
-        // its own. A non-null trace was inherited from an awaited future (re-injected
-        // throw); keep it.
-        if (sq_isnull(_pendingValueFaultTrace)) {
-            bool isNull = sq_isnull(currerror);
-            bool rootAsync = false;
-            for (CallInfo *p = ci; p && p >= _callsstack; --p) {
-                if (!p->_root)
-                    continue;
-                if (sq_type(p->_closure) == OT_CLOSURE && _closure(p->_closure)->_function->_isAsync) {
-                    rootAsync = true;
-                    break;
-                }
-                // A `throw null` whose nearest root is a non-async callback is a
-                // synchronous _get/_set/map/filter skip sentinel, not a fault.
-                if (isNull)
-                    break;
-            }
-            if (rootAsync)
-                _pendingValueFaultTrace = sq_capture_error_trace(this);
-        }
-
-        // A callback can cross a native frame before an outer trap catches it.
-        // Include all active traps so the handler sees only unhandled values.
-        bool willBeCaught = false;
-        for (SQUnsignedInteger i = 0; i < _etraps.size(); i++) {
-            if (trapMatches(_etraps._vals[_etraps.size() - 1 - i], currerror)) { willBeCaught = true; break; }
-        }
-
-        if ((_ss(this)->_notifyallexceptions || (!willBeCaught && invoke_err_handler)) && !sq_isnull(currerror)) {
-            // The handler re-enters script; a bare throw inside it must snapshot
-            // its own origin, not inherit this fault's pending carrier.
-            SQObjectPtr savedFaultTrace = _pendingValueFaultTrace;
-            _pendingValueFaultTrace.Null();
-            // Keep it GC-reachable across the handler: a C-stack SQObjectPtr is not a root.
-            Push(savedFaultTrace);
-            // The ci chain is still live here, so the handler walks frames directly;
-            // no carrier array is handed over (that is the async-sweep path).
-            CallErrorHandler(currerror, SQObjectPtr());
-            Pop();
-            _pendingValueFaultTrace = savedFaultTrace;
+        // A callback can cross a native frame before an outer trap catches it, so test the
+        // traps of all frames, not only `traps` of this call: the handler sees only unhandled values.
+        if ((_ss(this)->_notifyallexceptions || (_etraps.empty() && invoke_err_handler)) && !sq_isnull(currerror)) {
+            CallErrorHandler(currerror);
         }
 
         while( ci ) {
-            while(ci->_etraps > 0) {
+            if(ci->_etraps > 0) {
                 SQExceptionTrap &et = _etraps.top();
-                if (!trapMatches(et, currerror)) {
-                    // Wrong type for this clause: never caught here. Pop and try the next
-                    // clause/trap in this frame; leave _pendingValueFaultTrace intact so a
-                    // value-fault that escapes all clauses keeps its origin.
-                    _etraps.pop_back(); traps--; ci->_etraps--;
-                    continue;
-                }
                 ci->_ip = et._ip;
                 _top = et._stacksize;
                 _stackbase = et._stackbase;
+                if (_openouters) CloseOuters(&_stack._vals[_stackbase + et._extarget]);
                 _stack._vals[_stackbase + et._extarget] = currerror;
                 _etraps.pop_back(); traps--; ci->_etraps--;
                 while(last_top >= _top) _stack._vals[last_top--].Null();
-                // Caught: drop the value-fault origin so a later rethrow
-                // snapshots its own site.
-                _pendingValueFaultTrace.Null();
                 goto exception_restore;
             }
-            if (_debughook) {
+            else if (_debughook) {
                     //notify debugger of a "return"
                     //even if it really an exception unwinding the stack
                     for(SQInteger i = 0; i < ci->_ncalls; i++) {
@@ -2089,7 +1955,7 @@ bool SQVM::CreateClassInstance(SQClass *theclass, SQObjectPtr &__restrict out_in
     return true;
 }
 
-void SQVM::CallErrorHandler(const SQObjectPtr &error, const SQObjectPtr &trace)
+void SQVM::CallErrorHandler(const SQObjectPtr &error)
 {
   if (ci)
     ci->_ip--;
@@ -2136,7 +2002,7 @@ void SQVM::CallErrorHandler(const SQObjectPtr &error, const SQObjectPtr &trace)
         PushNull();
         Push(error);
         if (acceptsTrace)
-            Push(trace);
+            PushNull();
         SQObjectPtr out;
         Call(_errorhandler, nargs, _top-nargs, out, SQFalse);
         Pop(nargs);
@@ -2378,7 +2244,12 @@ SQInteger SQVM::GetImpl(const SQObjectPtr &self, const SQObjectPtr &key, SQObjec
         }
         break;
     case OT_INSTANCE:
-        if(_instance(self)->Get(key,dest)) {
+        if(_instance(self)->_class->_members->Get(key,dest)) {
+            if (SQ_UNLIKELY(!_instance(self)->GetMember(_integer(dest), dest))
+                && (getflags & GET_FLAG_DO_NOT_RAISE_ERROR) == 0) {
+                Raise_Error("%s", SQInstance::NativeFieldGetError());
+                return SLOT_STATUS_ERROR;
+            }
             propagate_immutable(self, dest);
             return SLOT_STATUS_OK;
         }
@@ -2454,7 +2325,6 @@ bool SQVM::InvokeTypeMethod(const SQObjectPtr &self,const SQObjectPtr &key,SQObj
     return builtin_class->Get(key, dest);
 }
 
-
 SQInteger SQVM::FallBackGet(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr &dest)
 {
     SQObjectPtr closure;
@@ -2495,8 +2365,7 @@ bool SQVM::Set(const SQObjectPtr &self,const SQObjectPtr &key,const SQObjectPtr 
             return true;
         if (res == SLOT_STATUS_ERROR) {
             // This error happens only if SetNativeField() failed.
-            // The only possible cause is type mismatch.
-            Raise_Error("type mismatch in native field assignment");
+            Raise_Error("%s", _instance(self)->NativeFieldSetError());
             return false;
         }
         // SLOT_STATUS_NO_MATCH, fallthrough
@@ -2757,10 +2626,7 @@ bool SQPreparedCall::EnterAndExecute(SQObjectPtr &outres)
         v->_stack._vals[base] = _plainClosure->_env->_obj;
     if (!v->EnterFrame(base, base + func->_stacksize))
         return Refuse();
-    v->ci->_closure = _plainClosure;
-    v->ci->_literals = func->_literals;
-    v->ci->_ip = func->_instructions;
-    v->ci->_target = -1;
+    v->InitScriptFrame(_plainClosure, -1);
     return v->Execute<false>(_callee, 0, 0, outres, _invoke_err_handler, SQVM::ET_TAILCALL);
 }
 
@@ -2866,7 +2732,7 @@ void SQVM::RelocateOuters()
     }
 }
 
-void SQVM::CloseOuters(SQObjectPtr *stackindex) {
+SQ_NOINLINE void SQVM::CloseOuters(SQObjectPtr *stackindex) {
   SQOuter *p;
   while ((p = _openouters) != NULL && p->_valptr >= stackindex) {
     p->_value = *(p->_valptr);
@@ -2884,47 +2750,3 @@ void SQVM::Remove(SQInteger n) {
     _stack[_top].Null();
     _top--;
 }
-
-#ifdef _DEBUG_DUMP
-void SQVM::dumpstack(SQInteger stackbase,bool dumpall)
-{
-    SQInteger size=dumpall?_stack.size():_top;
-    SQInteger n=0;
-    printf("\n>>>>stack dump<<<<\n");
-    CallInfo &ci=_callsstack[_callsstacksize-1];
-    printf("IP: %p\n",ci._ip);
-    printf("prev stack base: %d\n",ci._prevstkbase);
-    printf("prev top: %d\n",ci._prevtop);
-    for(SQInteger i=0;i<size;i++){
-        SQObjectPtr &obj=_stack[i];
-        if(stackbase==i)printf(">");else printf(" ");
-        printf("[" _PRINT_INT_FMT "]:",n);
-        switch(sq_type(obj)){
-        case OT_FLOAT:          printf("FLOAT %.3f",_float(obj));break;
-        case OT_INTEGER:        printf("INTEGER " _PRINT_INT_FMT,_integer(obj));break;
-        case OT_BOOL:           printf("BOOL %s",_integer(obj)?"true":"false");break;
-        case OT_STRING:         printf("STRING %s",_stringval(obj));break;
-        case OT_NULL:           printf("NULL");  break;
-        case OT_TABLE:          printf("TABLE %p",_table(obj));break;
-        case OT_ARRAY:          printf("ARRAY %p",_array(obj));break;
-        case OT_CLOSURE:        printf("CLOSURE [%p]",_closure(obj));break;
-        case OT_NATIVECLOSURE:  printf("NATIVECLOSURE");break;
-        case OT_USERDATA:       printf("USERDATA %p",_userdataval(obj));break;
-        case OT_GENERATOR:      printf("GENERATOR %p",_generator(obj));break;
-        case OT_THREAD:         printf("THREAD [%p]",_thread(obj));break;
-        case OT_USERPOINTER:    printf("USERPOINTER %p",_userpointer(obj));break;
-        case OT_CLASS:          printf("CLASS %p",_class(obj));break;
-        case OT_INSTANCE:       printf("INSTANCE %p",_instance(obj));break;
-        case OT_WEAKREF:        printf("WEAKREF %p",_weakref(obj));break;
-        default:
-            assert(0);
-            break;
-        };
-        printf("\n");
-        ++n;
-    }
-}
-
-
-
-#endif

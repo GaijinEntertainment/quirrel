@@ -34,9 +34,9 @@ Falsy are only `null`, `false`, `0`, `0.0`.
 
 | | |
 | --- | --- |
-| `let x = 1` | bind once; the default |
+| `const MAX = 10` | prefer for immutable compile-time values |
+| `let x = f()` | bind a runtime value once |
 | `local x = 1` | reassignable |
-| `const MAX = 10` | compile time, folded |
 | `enum E { A = 1 }` | compile time |
 | `global const` | visible outside the file |
 | `let f;` | forward declaration |

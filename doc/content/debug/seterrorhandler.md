@@ -17,7 +17,7 @@ replacement for `catch`: after the handler returns, the error still propagates
 to whatever native code made that call, such as a `thread.call()` from another
 part of the script, as if no handler had run.
 
-`trace` is `null` unless the caller that raised the error supplied one.
+The VM always passes `null` for `trace`.
 
 ## Example
 

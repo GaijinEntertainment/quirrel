@@ -1,0 +1,7 @@
+ERROR: end of statement expected (; or lf)
+testData/diagnostics/removed_await_operator.nut:1:6
+
+await 1
+      ^
+
+

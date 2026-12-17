@@ -14,6 +14,12 @@ check("parameter", function() {
   function f(v: int) { return v }
   f(notInt)
 })
+check("parameter, result used", function() {
+  function f(v: int, w: int) { return $"{v}{w}" }
+  let r = f(notInt, 2)
+  if (r != "x2")
+    throw $"wrong result {r}"
+})
 check("default parameter", function() {
   function f(v: int = notInt) { return v }
   f()

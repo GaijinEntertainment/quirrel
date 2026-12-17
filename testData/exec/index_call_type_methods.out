@@ -1,0 +1,13 @@
+t["len"] -> ERROR: the index 'len' (type='string') does not exist
+t["len"]() -> ERROR: the index 'len' (type='string') does not exist
+(t["len"])() -> ERROR: the index 'len' (type='string') does not exist
+t[k]() -> ERROR: the index 'len' (type='string') does not exist
+s[k]() -> ERROR: the index 'len' (type='string') does not exist
+[1, 2][k]() -> ERROR: the index 'len' (type='string') does not exist
+t?["len"]() -> null
+t["len"]?() -> null
+t.len() -> 0
+t.$len() -> 0
+s.len() -> 3
+h[hk]() -> 5
+C()[k]() -> meta len

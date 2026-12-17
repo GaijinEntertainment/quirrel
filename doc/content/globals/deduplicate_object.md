@@ -20,15 +20,15 @@ check before the body runs.
 
 ## Notes
 
-Every table and array reachable from `obj` - its values, and their values, and
-so on - is marked immutable, the same flag `freeze` sets. Two of them get
-merged into one shared instance when they are equal, hold at most 20 items,
-and every value in them is `null`, `bool`, `int`, `float` or `string`; a
-smaller memory footprint is the purpose of the call.
+The walk freezes nested tables and arrays held as values. It skips table
+keys and frozen references. The root variable keeps its flags.
 
-The mark lands on what `obj` holds, not on `obj` itself: `getobjflags(obj)`
-right after the call is unchanged. Keep using the same variable; the call
-does not return a frozen replacement.
+Sharing is best effort. Containers must have at most 20 items and
+matching keys and values. Values must be null, bool, int, float or
+string. Table keys must be strings or integers. Tables must also have
+the same number and layout of slots. Different key insertion orders,
+different write histories when tracing is enabled, or cache collisions
+can keep equal containers separate.
 
 ## Example
 

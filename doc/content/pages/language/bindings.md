@@ -11,25 +11,20 @@ the end of that block.
 
 ## let and local
 
-`local` declares a variable that can be reassigned. `let` declares a binding
-that cannot be reassigned. After its one initializing assignment, a later
-write to it is a compile error. Use `let` by default. Use `local` only for a
-variable that you intend to reassign, such as a counter or an accumulator.
+Prefer `const` for immutable compile-time values, including tables and arrays.
+Use `let` for fixed runtime bindings and `local` for reassignment.
+The examples use `let` with numbers to show its scope and assignment rules.
 
 A fixed `let` binding says nothing about the object it names. `let
 ammoBelt = []` still allows `ammoBelt.append(...)` afterwards. Only
-`ammoBelt = otherArray` is rejected. [freeze](sym:freeze) locks the object
-itself; see below.
+`ammoBelt = otherArray` is rejected. Use [freeze](sym:freeze) to get a
+read-only reference to an existing object.
 
 `let name` with no initializer forward-declares the binding. Exactly one later
 statement in the same block must define it. This lets two closures capture
 each other before either is assigned.
 
 {{example:language/bindings-basic}}
-
-`local` is a variable in the usual sense. `let` names a value once and rejects
-a second assignment. Most bindings never change, and `let` states this for
-both the reader and the compiler. This is why `let` is the default choice.
 
 {{example:language/bindings-let-local}}
 

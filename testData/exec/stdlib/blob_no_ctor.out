@@ -1,0 +1,4 @@
+err: writeblob: invalid parameter
+err: clone: the blob is invalid
+err: len: the stream is invalid
+blob no ctor: OK

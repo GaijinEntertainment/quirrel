@@ -156,3 +156,12 @@ show("join filter 0 params", @() ",".join(["a", "b"], @() true))
 show("join filter bound env", @() ",".join(["a", "b"], function(s) { return this.k == 3 && s == "a" }.bindenv(env)))
 show("join filter throws", @() ",".join(["a", "b"], function(_s) { throw "j" }))
 show("join filter grows the array", function() { let b = [1, 2]; return ",".join(b, function(_s) { if (b.len() < 6) b.append(3); return true }) })
+
+show("error handler receives a null trace", function() {
+  local seen = false
+  seterrorhandler(function(error, trace) { seen = error == "fault" && trace == null })
+  let worker = newthread(function() { throw "fault" })
+  try { worker.call() } catch (_error) {}
+  seterrorhandler(null)
+  return seen
+})

@@ -1,0 +1,17 @@
+WARNING: w239 (named-like-return-bool) Function name 'isKind' implies a return boolean type but not all control paths return boolean.
+testData/static_analyzer/w239_typeof.nut:2:9
+
+// 'typeof' gives a string
+function isKind(o) {
+         ^-----
+  return typeof o
+
+
+WARNING: w226 (return-different-types) Function can return different types.
+testData/static_analyzer/w239_typeof.nut:6:0
+
+function getAny(o) {
+^
+  if (o)
+
+

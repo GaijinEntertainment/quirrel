@@ -225,7 +225,6 @@ public:
     SQUnsignedInteger32 _bgenerator : 1;
     SQUnsignedInteger32 _purefunction : 1;
     SQUnsignedInteger32 _nodiscard : 1;
-    SQUnsignedInteger32 _isAsync : 1;     // true: function body is a generator wrapped as a Future on call
     SQInt32 _stacksize;
     SQInt32 _varparams;
 

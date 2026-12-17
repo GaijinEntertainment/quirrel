@@ -33,4 +33,4 @@ if (x == 1)
 else if (x == 2)
   print("2")
 else if (x == 1) // OK
-    print("3");;;
+  print("3");;;

@@ -2,54 +2,90 @@
 title: Performance
 group: Guides
 order: 93
-summary: Benchmarks against Lua, LuaJIT, Luau, QuickJS and Squirrel 3.
+summary: The performance goals of Quirrel, and benchmarks against Lua, LuaJIT, Luau, QuickJS and Squirrel 3.
 ---
+## Goals
 
-This page has one set of benchmarks. It is measured on Windows x64, and it is
-committed with the numbers it produced.
+No language is the fastest for all work. Each language below has its strong
+points, and it pays for them with a cost.
 
-Every row times the benchmarked code only, without interpreter startup and
-without compilation. Each workload repeats the load inside one process and keeps
-its best time, because the best time has the least noise from other work on the
-machine.
+- **Daslang** is the best choice when performance comes first: heavy
+  computation, and much work with native code. It has AOT and JIT
+  compilation, static type safety, and macros for DSLs, which make it the best
+  choice for game logic and physics at runtime. Its costs: it is slower with
+  dynamic data and dictionaries, it is harder to learn, and its runtime uses
+  more memory. [Its site](https://daslang.io/#performance) has benchmarks like
+  the ones below.
+- **Lua** (Lua 5.5, LuaJIT, Luau) is very easy to learn for people who are not
+  programmers. LuaJIT and Luau are very fast, and LuaJIT calls native code
+  through a fast FFI. Luau also has type checking and good debug tools. Its
+  costs: programmers who know C-like languages find it harder, and it has many
+  well-known pitfalls. Arrays start at index 1, a `nil` value removes a slot, a
+  name that is not declared is a global, and there are more. A programmer can
+  learn them, but it stays hard to change from Lua to other languages and back.
+- **JavaScript** is well known. Plain JavaScript has its pitfalls, and its
+  tooling and frameworks are hard to learn. Before QuickJS, it was also heavy to
+  embed.
+- **Squirrel** was made as "Lua for C++ programmers": dynamic, with a type
+  system that is closer to the machine and to native code, and with the aim to
+  be as fast as Lua. Its cost: it is slower than Lua on most workloads below.
+- **Quirrel** started from Squirrel. Its focus now is safety, expressiveness and
+  performance in dynamic embedded systems that are light but very large, such
+  as the daRg UIs of Dagor games. Its path is like that of Dart and Flutter, but
+  Quirrel is much lighter, much more dynamic and easier to learn. It is safer
+  than Lua and JavaScript. Its cost: today it is slower than Luau and the
+  LuaJIT interpreter on most workloads below.
 
-Each language has its own port of every workload, written as an expert writes
-current code in that language: modern Quirrel with `import`, `const` and pure
-functions; Squirrel 3.2 as Squirrel; Lua 5.5 with constants and integers; Luau
-with type annotations; modern JavaScript. All ports do the same work with the same
-algorithm and the same data shapes, and use only the generic containers of their
-language. Each workload except fibonacci-loop and float2string prints its result,
-and the harness checks that all interpreters computed the same one. Quirrel and
-Squirrel use 32-bit floats and the others use 64-bit floats, so their float
-results agree to about three digits.
+Quirrel has three performance goals.
 
-Luau is measured at its three optimization levels, `-O0`, `-O1` (the default)
-and `-O2`, because the level changes its speed a lot on some workloads:
-exp-loop is 2.7 times faster at `-O1` than at `-O0`, and spectral-norm is 1.8
-times faster at `-O2` than at `-O1`.
+- In general, its speed is comparable with Lua.
+- On UI-like code (tables, function calls, class instances), it is as fast
+  as Luau at its default `-O1` and the LuaJIT interpreter.
+- It keeps more expressiveness and safety than both.
 
-Each cell in Benchmarks below is measured three times. The harness starts three
-processes one after another, all pinned to the same logical CPU, and the page
-shows the fastest of the three.
+These goals give three rules for VM and compiler changes.
 
-The page shows the fastest run because noise only makes a run slower. A process
-can share its core with other work, land on an efficiency core, or get an
-unlucky code alignment. None of these makes it faster. The core alone changes
-the result by tens of percent on this hardware.
+- Treat a measurable slowdown in table creation, table reads, script function
+  calls or native function calls as a regression, even when the change makes
+  numeric code faster.
+- Judge gains on darg-ui-benchmark (`darg`) and dictionary (`dict`). For a
+  working-tree change, run `python vmperf.py compare --bench darg,dict,method_calls,native_calls,closure_storm`.
+  Add a control as shown in `bench/vmperf/README.md`, which also covers committed revisions.
+  Gains limited to numeric or array workloads, such as n-bodies-arrays,
+  cannot justify more VM code or code that is harder to read.
+- Simple code has a value too. A change that adds code must give a measured
+  gain on UI-like workloads. A change that removes code is good when it makes
+  nothing measurably slower.
 
-The harness also checks how far the three runs are apart. It reports a spread of
-more than five percent when the runs also differ by more than five milliseconds,
-because on a row that takes tens of milliseconds the clock alone accounts for a
-few percent. A reported row is measured again on an idle machine.
+## Method
+
+The suite compares eight runtime modes on Windows x64.
+Each port uses the same algorithm and workload size.
+Quirrel and QuickJS use class instances for n-bodies. The other ports use
+tables. Quirrel and Squirrel use class instances for particles-kinematics.
+The other ports use tables or object literals.
+
+Each value gives the fastest valid timed batch from at least five processes.
+A timed batch lasts at least 0.2 seconds. Interpreter startup, script
+compilation and output are outside the timed interval. Each process times
+five batches, or ten for the particles and n-bodies workloads. The raw samples and process results are committed
+in `doc/content/_bench.json`.
+
+Compare values from runs with the same batch sizes. The queen row reports
+seconds for 250 boards. Earlier results reported seconds per board.
+See `bench/README.md` for the changed batch sizes and commands to repeat the run.
+
+The harness compares results across modes, with a relative tolerance of 0.1%
+for Quirrel and Squirrel float results. The full fibonacci-loop exceeds the
+numeric range, and float2string depends on the default float format. For these
+two workloads the harness checks results within each mode. Each fibonacci-loop
+port also checks Fib(31) before timing.
+
+The three Luau modes use `-O0`, `-O1` (the default) and `-O2`.
 
 LuaJIT is measured with the JIT off. Quirrel, Lua and QuickJS are built for
 platforms where generating code at runtime is not allowed, such as consoles and
 phones, so a comparison against a JIT would not be useful.
-
-If you need the fastest interpreter, or an AOT language, use
-[Daslang](https://daslang.io/#performance), which has more benchmarks of this
-kind. Quirrel, Lua and JS are highly dynamic and much quicker to learn, so this
-page compares those.
 
 ## Benchmarks
 
@@ -75,9 +111,8 @@ clang-cl does not define. Lua takes `-DLUA_USE_JUMPTABLE=1`. In QuickJS the line
 the QuickJS change the primes workload takes twice as long, which measures the
 MSVC command line and not QuickJS.
 
-LuaJIT has one source change, so that a short repetition can be timed:
-`os.clock()` reads the performance counter, because the CRT `clock()` ticks once
-per millisecond, which is about the time one rep takes.
+LuaJIT uses a source change that makes `os.clock()` read the performance
+counter. The CRT `clock()` ticks once per millisecond.
 
 ## Sources
 

@@ -139,18 +139,11 @@ struct SQObjectPtr;
 
 #define tofloat(num) ((sq_type(num)==OT_INTEGER)?(SQFloat)_integer(num):_float(num))
 #define tointeger(num) ((sq_type(num)==OT_FLOAT)?(SQInteger)_float(num):_integer(num))
-/////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////
-#if defined(SQUSEDOUBLE) && !defined(_SQ64) || !defined(SQUSEDOUBLE) && defined(_SQ64)
-#define SQ_REFOBJECT_INIT() SQ_OBJECT_RAWINIT()
-#else
-#define SQ_REFOBJECT_INIT()
-#endif
 
 #define _REF_TYPE_DECL(type,_class,sym) \
     explicit SQObjectPtr(_class * __restrict x) \
     { \
-        SQ_OBJECT_RAWINIT() \
+        _unVal.raw = 0; \
         _type=type; \
         _flags=0; \
         _unVal.sym = x; \
@@ -163,7 +156,7 @@ struct SQObjectPtr;
         SQObjectValue unOldVal = _unVal; \
         _type = type; \
         _flags = 0; \
-        SQ_REFOBJECT_INIT() \
+        _unVal.raw = 0; \
         _unVal.sym = x; \
         _unVal.pRefCounted->_uiRef++; \
         __Release(tOldType,unOldVal); \
@@ -173,7 +166,7 @@ struct SQObjectPtr;
 #define _SCALAR_TYPE_DECL(type,_class,sym) \
     explicit SQObjectPtr(_class x) \
     { \
-        SQ_OBJECT_RAWINIT() \
+        _unVal.raw = 0; \
         _type=type; \
         _flags = 0; \
         _unVal.sym = x; \
@@ -183,12 +176,16 @@ struct SQObjectPtr;
         __Release(_type,_unVal); \
         _type = type; \
         _flags = 0; \
-        SQ_OBJECT_RAWINIT() \
+        _unVal.raw = 0; \
         _unVal.sym = x; \
         return *this; \
     }
 struct SQObjectPtr : public SQObject
 {
+    bool IsBinaryEqual(const SQObject &o) const
+    {
+        return _type == o._type && _flags == o._flags && _rawval(*this) == _rawval(o);
+    }
     SQObjectPtr() noexcept
     {
         memset(this, 0, sizeof(SQObjectPtr)); // OT_NULL == 0
@@ -223,9 +220,7 @@ struct SQObjectPtr : public SQObject
     _REF_TYPE_DECL(OT_FUNCPROTO,SQFunctionProto,pFunctionProto)
 
     _SCALAR_TYPE_DECL(OT_INTEGER,SQInteger,nInteger)
-#ifdef _SQ64
     _SCALAR_TYPE_DECL(OT_INTEGER,SQInt32,nInteger)
-#endif
     _SCALAR_TYPE_DECL(OT_FLOAT,SQFloat,fFloat)
     _SCALAR_TYPE_DECL(OT_USERPOINTER,SQUserPointer,pUserPointer)
 
@@ -241,7 +236,7 @@ struct SQObjectPtr : public SQObject
     inline SQObjectPtr& operator=(bool b)
     {
         __Release(_type,_unVal);
-        SQ_OBJECT_RAWINIT()
+        _unVal.raw = 0;
         _type = OT_BOOL;
         _flags = 0;
         _unVal.nInteger = b?1:0;

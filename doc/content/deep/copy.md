@@ -2,10 +2,11 @@
 see_also: [deep.copy_graph, deep.is_relaxed_equal, deep.is_strict_equal]
 ---
 
-Copies `value` deeply, as the `deep_clone` function of the Dagor script library
+Copies `value` deeply, as `deepCloneScript` of the Dagor script library
 (`%sqstd/underscore.nut`) does: it copies tables and arrays, gives a class and a
-table with a `map` slot to `map()`, and keeps other values. `copy_graph` copies
-the object graph instead. The name is `copy` because `clone` is a keyword.
+table with a `map` slot to `map()`, and keeps other values. The library exports
+`copy` as `deep_clone`, and `copy_graph` copies the object graph instead. The
+name is `copy` because `clone` is a keyword.
 
 ## Parameters
 

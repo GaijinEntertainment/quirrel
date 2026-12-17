@@ -1,0 +1,6 @@
+NoCopy construct: 3
+NoCopy clone: THROW Cloning of Handle is not allowed
+NoConstructor construct: THROW Construction of Item is not allowed
+NoConstructor clone: THROW Cloning of Item is not allowed
+no default constructor: THROW NoDefault has no default constructor
+no default constructor, NoCopy: THROW NoDefaultNoCopy has no default constructor

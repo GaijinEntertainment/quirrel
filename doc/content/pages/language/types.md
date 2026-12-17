@@ -32,9 +32,8 @@ an empty string, an empty array and an empty table are all true.
 
 ## Integers and floats
 
-An integer is 64 bit. A float in this build is single precision:
-[getbuildinfo](sym:debug.getbuildinfo)`().floatsize` is 4. The float size is
-a build option, not a language guarantee.
+An integer has 64 signed bits. Floats use 32-bit single precision.
+[getbuildinfo](sym:debug.getbuildinfo)`().floatsize` returns 4.
 
 [tofloat](sym:types.Integer.tofloat) and
 [tointeger](sym:types.Integer.tointeger) convert explicitly. `tointeger`

@@ -205,11 +205,7 @@ unsigned CodeGenVisitor::inferExprTypeMaskImpl(Expr *expr) {
         if (isFreezeCall(expr))
             return inferExprTypeMask(call->arguments()[0]);
 
-        ResolvedCallee info = resolveCallee(callee);
-        // For an async function, the call value is the Future wrapper (an
-        // instance), not the resolved type. The resolved type is what
-        // `await call(...)` produces; see TO_AWAIT below.
-        unsigned retMask = info.known ? (info.isAsync ? _RT_INSTANCE : info.resultMask) : ~0u;
+        unsigned retMask = inferCalleeResultType(callee);
 
         if (call->isNullable() && retMask != ~0u)
             retMask |= _RT_NULL;
@@ -246,19 +242,6 @@ unsigned CodeGenVisitor::inferExprTypeMaskImpl(Expr *expr) {
         return ~0u;
     }
 
-
-    // Only await-on-direct-async-call is handled; flowing through a variable
-    // (`let p = f(); await p`) would need Future<T> generics, which Quirrel lacks.
-    case TO_AWAIT: {
-        Expr *arg = deparen(static_cast<UnExpr *>(expr)->argument());
-        if (arg->op() == TO_CALL) {
-            ResolvedCallee info = resolveCallee(arg->asCallExpr()->callee());
-            if (info.known && info.isAsync)
-                return info.resultMask;
-        }
-        return ~0u;
-    }
-
     case TO_DELETE:
     case TO_RESUME:
     // Compound assign are complex; fall through to runtime
@@ -278,96 +261,37 @@ unsigned CodeGenVisitor::inferExprTypeMaskImpl(Expr *expr) {
         return ~0u;
     }
 }
-#endif
 
 
-// Statically resolve a callee expression to (isAsync, isNative, resultMask).
-// Returns {known=false} when the callee shape isn't statically resolvable
-// (anything other than TO_ID -> known initializer/constant, or TO_FUNCTION).
-// Note: class-method calls (`obj.method()`) intentionally stay opaque.
-// Adding tracking would require receiver-class inference and member walks;
-// skipped for now for simplicity.
-CodeGenVisitor::ResolvedCallee CodeGenVisitor::resolveCallee(Expr *callee) {
-    ResolvedCallee r{false, false, false, false, ~0u};
-
-    if (callee->op() == TO_ID) {
-        NameBinding b = lookupName(callee->asId());
-        if (b.kind == NameBinding::LOCAL || b.kind == NameBinding::OUTER) {
-            const SQCompiletimeVarInfo &calleeInfo = b.info;
-            // Only a 'let' still holds its initializer value at the call
-            if (!calleeInfo.initializer || (calleeInfo.var_flags & VF_ASSIGNABLE))
-                return r;
-            if (calleeInfo.initializer->op() == TO_FUNCTION) {
-                FunctionExpr *fn = calleeInfo.initializer->asFunctionExpr();
-                r.known = true;
-                r.isAsync = fn->isAsync();
-                r.resultMask = fn->getResultTypeMask();
-                return r;
-            }
-            if (calleeInfo.initializer->op() == TO_CLASS) {
-                r.known = true;
-                r.isClassCtor = true;
-                r.resultMask = _RT_INSTANCE;
-                return r;
-            }
-            return r;
+unsigned CodeGenVisitor::inferCalleeResultType(Expr *callee) {
+    if (callee->op() == TO_FUNCTION)
+        return callee->asFunctionExpr()->getResultTypeMask();
+    if (callee->op() != TO_ID)
+        return ~0u;
+    NameBinding b = lookupName(callee->asId());
+    if (b.kind == NameBinding::LOCAL || b.kind == NameBinding::OUTER) {
+        Expr *init = b.info.initializer;
+        if (init && !(b.info.var_flags & VF_ASSIGNABLE)) {
+            if (init->op() == TO_FUNCTION)
+                return init->asFunctionExpr()->getResultTypeMask();
+            if (init->op() == TO_CLASS)
+                return _RT_INSTANCE;
         }
-        // Named constants: const closure (compiled async possible) or native closure.
-        if (b.kind == NameBinding::CONST) {
-            const SQObjectPtr &constant = b.value;
-            if (sq_type(constant) == OT_CLOSURE) {
-                SQClosure *cls = _closure(constant);
-                if (cls->_function) {
-                    r.known = true;
-                    r.isAsync = cls->_function->_isAsync;
-                    r.resultMask = cls->_function->_result_type_mask;
-                    return r;
-                }
-            } else if (sq_type(constant) == OT_NATIVECLOSURE) {
-                SQNativeClosure *nc = _nativeclosure(constant);
-                r.known = true;
-                r.isNative = true;
-                r.resultMask = nc->_result_type_mask;
-                return r;
-            }
-        }
-        return r;
+    } else if (b.kind == NameBinding::CONST) {
+        if (sq_type(b.value) == OT_CLOSURE)
+            return _closure(b.value)->_function->_result_type_mask;
+        if (sq_type(b.value) == OT_NATIVECLOSURE)
+            return _nativeclosure(b.value)->_result_type_mask;
     }
-
-    if (callee->op() == TO_FUNCTION) {
-        FunctionExpr *fn = callee->asFunctionExpr();
-        r.known = true;
-        r.isAsync = fn->isAsync();
-        r.resultMask = fn->getResultTypeMask();
-        return r;
-    }
-
-    return r;
+    return ~0u;
 }
+#endif
 
 
 bool CodeGenVisitor::checkInferredType(Node *reportNode, Expr *expr, unsigned declaredMask) {
 #if SQ_RUNTIME_TYPE_CHECK
     if (declaredMask == ~0u)
         return false;
-
-    // Non-Future lvalue assigned an async-function call: that's a forgotten `await`.
-    // Skip when the lvalue accepts 'instance' -- user intentionally captured the Future.
-    // deparen so `let x: int = (asyncFn())` is also caught.
-    Expr *call = deparen(expr);
-    if ((declaredMask & _RT_INSTANCE) == 0 && call->op() == TO_CALL) {
-        Expr *callee = call->asCallExpr()->callee();
-        ResolvedCallee info = resolveCallee(callee);
-        if (info.known && info.isAsync) {
-            const char *fnName = (callee->op() == TO_ID) ? callee->asId()->name() : "the function";
-            char declaredBuf[160];
-            sq_stringify_type_mask(declaredBuf, sizeof(declaredBuf), declaredMask);
-            _ctx.throwError(reportNode,
-                "call to async function returns a Future, not '%s'; did you mean 'await %s(...)'?",
-                declaredBuf, fnName);
-            return false; // unreachable
-        }
-    }
 
     unsigned inferredMask = inferExprTypeMask(expr);
     if (inferredMask != ~0u && (inferredMask & ~declaredMask) != 0) {

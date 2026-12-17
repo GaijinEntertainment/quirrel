@@ -1,6 +1,7 @@
 #include "function_ret_type_eval.h"
 #include "naming.h"
 #include "checker_visitor.h"
+#include "loop_terminator_collector.h"
 
 
 namespace SQCompilation
@@ -55,6 +56,8 @@ unsigned FunctionReturnTypeEvaluator::evalExpr(const Expr *expr) {
     case TO_IN:
     case TO_NOT:
       return RT_BOOL;
+    case TO_TYPEOF:
+      return RT_STRING;
     case TO_ADD:
       return evalAddExpr(static_cast<const BinExpr *>(expr));
     case TO_MOD: {
@@ -102,8 +105,8 @@ unsigned FunctionReturnTypeEvaluator::evalExpr(const Expr *expr) {
     }
     case TO_GETSLOT:
         if (expr->asAccessExpr()->isNullable())
-          return RT_NULL;
-        return 0;
+          return RT_UNRECOGNIZED | RT_NULL;
+        return RT_UNRECOGNIZED;
     case TO_ASSIGN:
         return RT_NOTHING;
     default:
@@ -161,8 +164,36 @@ StmtEvalResult FunctionReturnTypeEvaluator::evalIf(const IfStatement *ifStmt) {
   return StmtEvalResult(combinedFlags, allReturn);
 }
 
+static bool isAlwaysTrueLiteral(const Expr *e) {
+  e = deparen(e);
+  return e && e->op() == TO_LITERAL && literalTruthValue(e->asLiteral());
+}
+
+static const Expr *loopCondition(const LoopStatement *loop) {
+  switch (loop->op())
+  {
+    case TO_WHILE: return static_cast<const WhileStatement *>(loop)->condition();
+    case TO_DOWHILE: return static_cast<const DoWhileStatement *>(loop)->condition();
+    case TO_FOR: return static_cast<const ForStatement *>(loop)->condition();
+    default: return nullptr;
+  }
+}
+
+static bool isEndlessLoop(const LoopStatement *loop) {
+  if (loop->op() == TO_FOREACH)
+    return false;
+  const Expr *cond = loopCondition(loop);
+  if (cond && !isAlwaysTrueLiteral(cond))
+    return false;
+  LoopTerminatorCollector collector(true);
+  loop->body()->visit(&collector);
+  return !collector.hasOwnBreak;
+}
+
 StmtEvalResult FunctionReturnTypeEvaluator::evalLoop(const LoopStatement *loop) {
   StmtEvalResult bodyResult = evalStmt(loop->body());
+  if (isEndlessLoop(loop))
+    return StmtEvalResult::returns(bodyResult.flags);
   // Loop may not execute at all, so it never guarantees return
   return StmtEvalResult::fallsThrough(bodyResult.flags);
 }
@@ -212,14 +243,10 @@ StmtEvalResult FunctionReturnTypeEvaluator::evalSwitch(const SwitchStatement *sw
 
 StmtEvalResult FunctionReturnTypeEvaluator::evalTry(const TryStatement *stmt) {
   StmtEvalResult tryResult = evalStmt(stmt->tryStatement());
+  StmtEvalResult catchResult = evalStmt(stmt->catchStatement());
 
-  unsigned combinedFlags = tryResult.flags;
-  bool allReturn = tryResult.allPathsReturn;
-  for (auto &c : stmt->catches()) {
-    StmtEvalResult catchResult = evalStmt(c.body);
-    combinedFlags |= catchResult.flags;
-    allReturn = allReturn && catchResult.allPathsReturn;
-  }
+  unsigned combinedFlags = tryResult.flags | catchResult.flags;
+  bool allReturn = tryResult.allPathsReturn && catchResult.allPathsReturn;
 
   return StmtEvalResult(combinedFlags, allReturn);
 }

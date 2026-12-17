@@ -12,8 +12,7 @@ A new array with the same elements.
 
 `clone` is a language keyword (the `clone` operator), so `a.clone()` and
 `a.$clone()` do not compile: the parser expects an identifier after `.` and
-rejects the keyword. Write `clone a` instead, or, if the call has to be built
-from a string, `a["clone"]()`. With
+rejects the keyword. Write `clone a` instead. With
 [`#forbid-clone-operator`](page:language/directives#delete-and-clone) the
 word is an ordinary identifier and `a.$clone()` compiles.
 

@@ -22,9 +22,9 @@ error from the VM, not from this function.
 
 This binding is registered with a type mask that only covers the first
 argument, so the VM's signature shows one parameter, but `append`
-accepts any number of them: `a.append(1, 2, 3)` adds all three in one call
-and one resize, unlike `array.push` in some other Squirrel-family languages,
-which this build does not have.
+accepts any number of them: `a.append(1, 2, 3)` adds all three in one call,
+unlike `array.push` in some other Squirrel-family languages, which this build
+does not have.
 
 ## Example
 

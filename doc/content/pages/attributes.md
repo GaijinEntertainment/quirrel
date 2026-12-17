@@ -32,9 +32,6 @@ calls; see "Folding outside const" in
 Mark a function pure only when it writes no state. The VM does not check this.
 A pure function with a side effect may not be called at all.
 
-An `async` function cannot be pure, because each call starts a new task. The
-compiler rejects `[pure]` on it, and `sq_mark_pure_inplace` fails on it.
-
 Most of `math` is pure. `math.sqrt` and `math.clamp` are pure. `math.rand` is
 not, because it changes the seed.
 

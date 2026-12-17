@@ -1,0 +1,2 @@
+; function_can_return_null for w285_sqconfig.nut, apart from the shared .sqconfig
+function_can_return_null = topairs

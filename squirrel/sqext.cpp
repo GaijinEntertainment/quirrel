@@ -49,7 +49,7 @@ SQRESULT sq_ext_get_array_floats(HSQOBJECT obj, int start, int count, float * de
   SQObjectPtrVec & values = array->_values;
   int arraySize = values.size();
 
-  if (count + start > arraySize)
+  if (start < 0 || count > arraySize - start)
     return SQ_ERROR;
 
   for (int i = 0; i < count; i++)

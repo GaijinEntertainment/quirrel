@@ -91,3 +91,4 @@ join filter 0 params: error: wrong number of parameters passed to '(container_ca
 join filter bound env: ok a
 join filter throws: error: j
 join filter grows the array: ok 1,2,3,3,3,3
+error handler receives a null trace: ok true

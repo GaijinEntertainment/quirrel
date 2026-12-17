@@ -39,7 +39,7 @@ typedef sqvector<SQClassMember> SQClassMemberVec;
 // Native field type constants are defined in squirrel.h as SQNFT_FLOAT32..SQNFT_BOOL
 
 struct SQNativeFieldDesc {
-    uint16_t offset;    // byte offset within inline userdata
+    uint16_t offset;    // byte offset in the object that the user pointer points to
     uint8_t type;       // SQNFT_* constant
 };
 
@@ -129,6 +129,7 @@ public:
     uint64_t _lockedTypeId;
     SQUnsignedInteger32 _docstring_id : 24;
     SQUnsignedInteger32 _is_builtin_type : 1;
+    SQUnsignedInteger32 _is_final : 1;
     SQObjectType _builtin_type_id;  // only valid if _is_builtin_type is true
 };
 
@@ -146,9 +147,6 @@ public:
         SQInteger size = calcinstancesize(theclass);
         SQInstance *newinst = (SQInstance *)SQ_MALLOC(ss->_alloc_ctx, size);
         new (newinst) SQInstance(ss, theclass,size);
-        if(theclass->_udsize) {
-            newinst->_userpointer = ((unsigned char *)newinst) + (size - theclass->_udsize);
-        }
         return newinst;
     }
     SQInstance *Clone(SQSharedState *ss)
@@ -156,22 +154,25 @@ public:
         SQInteger size = calcinstancesize(_class);
         SQInstance *newinst = (SQInstance *)SQ_MALLOC(ss->_alloc_ctx, size);
         new (newinst) SQInstance(ss, this,size);
-        if(_class->_udsize) {
-            newinst->_userpointer = ((unsigned char *)newinst) + (size - _class->_udsize);
-        }
         return newinst;
     }
     ~SQInstance();
 
-    // Pointer to the inline userdata area at the tail of the SQInstance allocation.
-    // Computed from the allocation layout, immune to sq_setinstanceup() overrides.
-    inline void *_inlineud() const {
-        return ((unsigned char *)const_cast<SQInstance*>(this)) + (_memsize - _class->_udsize);
+    SQUserPointer InlineUserData() {
+        assert(_class->_udsize > 0);
+        return (unsigned char *)this + (_memsize - _class->_udsize);
     }
 
-    inline void GetNativeField(uint32_t fieldIdx, SQObjectPtr &val) const {
+    // A native field lives in the object that the user pointer points to: the inline userdata,
+    // or a C++ object of a borrowed instance. With no object, a read gives null and false, and
+    // a write fails.
+    inline bool GetNativeField(uint32_t fieldIdx, SQObjectPtr &val) const {
         const SQNativeFieldDesc &desc = _class->_nativefields[fieldIdx];
-        const char *p = (const char *)_inlineud() + desc.offset;
+        if (SQ_UNLIKELY(!_userpointer)) {
+            val.Null();
+            return false;
+        }
+        const char *p = (const char *)_userpointer + desc.offset;
         switch (desc.type) {
         case SQNFT_FLOAT32: val = SQObjectPtr((SQFloat)*(const float *)p); break;
         case SQNFT_FLOAT64: val = SQObjectPtr((SQFloat)*(const double *)p); break;
@@ -179,11 +180,14 @@ public:
         case SQNFT_INT64:   val = SQObjectPtr((SQInteger)*(const int64_t *)p); break;
         case SQNFT_BOOL:    val = SQObjectPtr(*(const bool *)p); break;
         }
+        return true;
     }
 
     inline bool SetNativeField(uint32_t fieldIdx, const SQObjectPtr &val) {
         const SQNativeFieldDesc &desc = _class->_nativefields[fieldIdx];
-        char *p = (char *)_inlineud() + desc.offset;
+        if (SQ_UNLIKELY(!_userpointer))
+            return false;
+        char *p = (char *)_userpointer + desc.offset;
         SQObjectType vt = sq_type(val);
         switch (desc.type) {
         case SQNFT_FLOAT32:
@@ -214,15 +218,27 @@ public:
         return true;
     }
 
-    inline void GetMember(uint32_t idx, SQObjectPtr &val) const {
+    const char *NativeFieldSetError() const {
+        return _userpointer ? "type mismatch in native field assignment"
+                            : "native field assignment on an instance with no native object";
+    }
+
+    static const char *NativeFieldGetError() {
+        return "native field read on an instance with no native object";
+    }
+
+    // False only for a native field with no native object
+    inline bool GetMember(uint32_t idx, SQObjectPtr &val) const {
         uint32_t kind = idx & MEMBER_KIND_MASK;
         if (kind == MEMBER_TYPE_FIELD)
             val = _realval(_values[_member_idxi(idx)]);
         else if (kind == MEMBER_TYPE_NATIVE_FIELD)
-            GetNativeField(_member_idxi(idx), val);
+            return GetNativeField(_member_idxi(idx), val);
         else
             val = _class->_methods[_member_idxi(idx)].val;
+        return true;
     }
+    // True when the member exists; a native field with no native object reads null here
     bool Get(const SQObjectPtr &key,SQObjectPtr &val) const {
         if(_class->_members->Get(key,val)) {
             GetMember(_integer(val), val);

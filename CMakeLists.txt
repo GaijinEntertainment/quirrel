@@ -41,10 +41,6 @@ elseif(MSVC)
   add_compile_options(/W3 /wd4244 /wd4018 /wd4267) # disable type conversion warnings
 endif()
 
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-  add_compile_definitions(_SQ64)
-endif()
-
 # Set for all libraries: it changes the signatures of SQTable and VM functions they call
 if (ENABLE_VAR_TRACE)
   add_compile_definitions(SQ_VAR_TRACE_ENABLED=1)
@@ -57,3 +53,4 @@ add_subdirectory(squirrel/compiler)
 add_subdirectory(sqstdlib)
 add_subdirectory(sqmodules)
 add_subdirectory(sq)
+add_subdirectory(sqrat/tests)

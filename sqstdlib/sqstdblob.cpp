@@ -8,8 +8,6 @@
 #include "sqstdstream.h"
 #include "sqstdblobimpl.h"
 
-#define SQSTD_BLOB_TYPE_TAG ((SQUnsignedInteger)(SQSTD_STREAM_TYPE_TAG | 0x00000002))
-
 //Blob
 
 
@@ -158,6 +156,8 @@ static SQInteger _blob__cloned(HSQUIRRELVM v)
         if(SQ_FAILED(sq_getinstanceup(v,2,(SQUserPointer*)&other,(SQUserPointer)SQSTD_BLOB_TYPE_TAG)))
             return SQ_ERROR;
     }
+    if(!other)
+        return sq_throwerror(v,"the blob is invalid");
     //SQBlob *thisone = new SQBlob(other->Len());
     SQAllocContext alloc_ctx = sq_getallocctx(v);
     SQBlob *thisone = new (sq_malloc(alloc_ctx,sizeof(SQBlob))) SQBlob(alloc_ctx, other->Len());
@@ -264,6 +264,8 @@ SQRESULT sqstd_getblob(HSQUIRRELVM v,SQInteger idx,SQUserPointer *ptr)
     SQBlob *blob;
     if(SQ_FAILED(sq_getinstanceup(v,idx,(SQUserPointer *)&blob,(SQUserPointer)SQSTD_BLOB_TYPE_TAG)))
         return -1;
+    if(!blob)
+        return sq_throwerror(v,"the blob is invalid");
     *ptr = blob->GetBuf();
     return SQ_OK;
 }
@@ -271,7 +273,7 @@ SQRESULT sqstd_getblob(HSQUIRRELVM v,SQInteger idx,SQUserPointer *ptr)
 SQInteger sqstd_getblobsize(HSQUIRRELVM v,SQInteger idx)
 {
     SQBlob *blob;
-    if(SQ_FAILED(sq_getinstanceup(v,idx,(SQUserPointer *)&blob,(SQUserPointer)SQSTD_BLOB_TYPE_TAG)))
+    if(SQ_FAILED(sq_getinstanceup(v,idx,(SQUserPointer *)&blob,(SQUserPointer)SQSTD_BLOB_TYPE_TAG)) || !blob)
         return -1;
     return blob->Len();
 }

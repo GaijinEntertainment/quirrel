@@ -24,3 +24,38 @@ local getSeasonMainPrizesData = @() (::premiumUnlock.value?.meta.promo ?? [])
   .extend(::basicUnlock.value?.meta.promo ?? [])
 
 
+WARNING: w281 (unwanted-modification) Function 'append' modifies the object. You probably didn't want to modify the object here.
+testData/static_analyzer/w281.nut:31:2
+
+  let list = cfg?.items ?? []
+  list.append(v) //warning:unwanted-modification
+  ^-------------
+  return list.len()
+
+
+WARNING: w281 (unwanted-modification) Function 'append' modifies the object. You probably didn't want to modify the object here.
+testData/static_analyzer/w281.nut:38:2
+
+  let list = typeof m == "array" ? m : [m]
+  list.append(v) //warning:unwanted-modification
+  ^-------------
+  return list.len()
+
+
+WARNING: w281 (unwanted-modification) Function 'append' modifies the object. You probably didn't want to modify the object here.
+testData/static_analyzer/w281.nut:68:2
+
+  let list = cfg?[k] ?? []
+  list.append(v) //warning:unwanted-modification
+  ^-------------
+  return list.len()
+
+
+WARNING: w281 (unwanted-modification) Function 'append' modifies the object. You probably didn't want to modify the object here.
+testData/static_analyzer/w281.nut:96:0
+
+let rootList = ::rootCfg?.items ?? []
+rootList.append(z) //warning:unwanted-modification
+^-----------------
+
+

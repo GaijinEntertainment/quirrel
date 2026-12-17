@@ -22,8 +22,8 @@ cursor by the format's width.
 - `'l'` - the VM's native integer, 8 bytes (this build always uses a 64-bit
   integer, even when the target is 32-bit)
 - `'f'` - a 32-bit IEEE float, 4 bytes
-- `'d'` - a 64-bit IEEE double, 8 bytes; the value stored is only ever as
-  precise as the 32-bit `float` this build's `number` already narrowed it to
+- `'d'` - a 64-bit IEEE double, 8 bytes. Widening a 32-bit float does
+  not recover lost precision.
 
 Bytes are stored verbatim, in the host's native byte order (little-endian on
 every platform this engine targets); `writen` never swaps bytes on its own.

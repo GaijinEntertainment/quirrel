@@ -1,6 +1,6 @@
 /* see copyright notice in squirrel.h */
 #include <squirrel.h>
-#include <sqstdstring.h>
+#include "sqstdrex.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -72,7 +72,8 @@ SQRESULT sqstd_format(HSQUIRRELVM v,SQInteger nformatstringidx,SQInteger *outlen
 {
     const char *format;
     char *dest;
-    char fmt[MAX_FORMAT_LEN + 5];
+    constexpr size_t intModifierLen = sizeof(PRId64) - 2;
+    char fmt[MAX_FORMAT_LEN + 3 + intModifierLen];
     const SQRESULT res = sq_getstring(v,nformatstringidx,&format);
     if (SQ_FAILED(res)) {
         return res; // propagate the error
@@ -97,6 +98,7 @@ SQRESULT sqstd_format(HSQUIRRELVM v,SQInteger nformatstringidx,SQInteger *outlen
             n++;
             if( nparam > sq_gettop(v) )
                 return sq_throwerror(v,"not enough parameters for the given format string");
+            const SQInteger start = n;
             n = validate_format(v,fmt,format,n,w);
             if(n < 0) return -1;
             SQInteger addlen = 0;
@@ -112,19 +114,13 @@ SQRESULT sqstd_format(HSQUIRRELVM v,SQInteger nformatstringidx,SQInteger *outlen
                 valtype = 's';
                 break;
             case 'i': case 'd': case 'o': case 'u':  case 'x':  case 'X':
-#ifdef _SQ64
                 {
-                size_t flen = strlen(fmt);
-                SQInteger fpos = flen - 1;
-                char f = fmt[fpos];
-                const char *prec = (const char *)_PRINT_INT_PREC;
-                while(*prec != '\0') {
-                    fmt[fpos++] = *prec++;
+                    const size_t end = size_t(n - start) + 1;
+                    memcpy(fmt + end, PRId64, intModifierLen);
+                    fmt[end + intModifierLen] = format[n];
+                    fmt[end + intModifierLen + 1] = '\0';
                 }
-                fmt[fpos++] = f;
-                fmt[fpos++] = '\0';
-                }
-#endif
+                [[fallthrough]];
             case 'c':
                 if(SQ_FAILED(sq_getinteger(v,nparam,&ti)))
                     return sq_throwerror(v,"integer expected for the specified format");
@@ -221,7 +217,8 @@ IMPL_STRING_FUNC(endswith)
     SQRex *self = NULL; \
     if(SQ_FAILED(sq_getinstanceup(v,1,(SQUserPointer *)&self,rex_typetag))) { \
         return sq_throwerror(v,"invalid type tag"); \
-    }
+    } \
+    if(!self) return sq_throwerror(v,"invalid regexp object")
 
 static SQInteger _rexobj_releasehook(HSQUIRRELVM SQ_UNUSED_ARG(vm), SQUserPointer p, SQInteger SQ_UNUSED_ARG(size))
 {
@@ -239,8 +236,10 @@ static SQInteger _regexp_match(HSQUIRRELVM v)
 {
     SETUP_REX(v);
     const char *str;
-    sq_getstring(v,2,&str);
-    if(sqstd_rex_match(self,str) == SQTrue)
+    SQInteger len;
+    if(SQ_FAILED(sq_getstringandsize(v,2,&str,&len)))
+        return SQ_ERROR;
+    if(sqstd_rex_matchrange(self,str,str + len) == SQTrue)
     {
         sq_pushbool(v,SQTrue);
         return 1;
@@ -280,7 +279,7 @@ static SQInteger _regexp_search(HSQUIRRELVM v)
     SQInteger strLen, start;
     if (SQ_FAILED(_regexp_get_string_and_start(v, &str, &strLen, &start)))
         return SQ_ERROR;
-    if(sqstd_rex_search(self,str+start,&begin,&end) == SQTrue) {
+    if(sqstd_rex_searchrange(self,str+start,str+strLen,&begin,&end) == SQTrue) {
         _addrexmatch(v,str,begin,end);
         return 1;
     }
@@ -295,7 +294,7 @@ static SQInteger _regexp_capture(HSQUIRRELVM v)
     SQInteger strLen, start;
     if (SQ_FAILED(_regexp_get_string_and_start(v, &str, &strLen, &start)))
         return SQ_ERROR;
-    if(sqstd_rex_search(self,str+start,&begin,&end) == SQTrue) {
+    if(sqstd_rex_searchrange(self,str+start,str+strLen,&begin,&end) == SQTrue) {
         SQInteger n = sqstd_rex_getsubexpcount(self);
         SQRexMatch match;
         sq_newarray(v,0);
@@ -330,12 +329,21 @@ static SQInteger _regexp_constructor(HSQUIRRELVM v)
         return sq_throwerror(v, "invalid regexp object");
     }
     const char *error,*pattern;
-    sq_getstring(v,2,&pattern);
+    SQInteger len;
+    if(SQ_FAILED(sq_getstringandsize(v,2,&pattern,&len)))
+        return SQ_ERROR;
+    if(memchr(pattern, 0, len))
+        return sq_throwerror(v,"NUL in regexp pattern");
     SQRex *rex = sqstd_rex_compile(sq_getallocctx(v),pattern,&error);
     if(!rex) return sq_throwerror(v,error);
     sq_setinstanceup(v,1,rex);
     sq_setreleasehook(v,1,_rexobj_releasehook);
     return 0;
+}
+
+static SQInteger _regexp__cloned(HSQUIRRELVM v)
+{
+    return sq_throwerror(v,"cannot clone regexp");
 }
 
 static SQInteger _regexp__typeof(HSQUIRRELVM v)
@@ -350,6 +358,7 @@ static const SQRegFunctionFromStr rexobj_funcs[] = {
     { _regexp_search, "instance.search(str: string, [start: int]): table|null" },
     { _regexp_capture, "instance.capture(str: string, [start: int]): array|null" },
     { _regexp_subexpcount, "instance.subexpcount(): int" },
+    { _regexp__cloned, "instance._cloned(other: instance)" },
     { _regexp__typeof, "instance._typeof(): string" },
     { NULL, NULL }
 };

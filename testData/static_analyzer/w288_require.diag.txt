@@ -1,4 +1,4 @@
-WARNING: w288 (param-count) Function '(module_foo.nut:1)' (2..2 parameters) is called with the wrong number of arguments (1).
+WARNING: w288 (param-count) Function '(module_foo.nut:1)' (2 parameters) is called with the wrong number of arguments (1).
 testData/static_analyzer/w288_require.nut:2:20
 
 let { foo } = require("testData/static_analyzer/module_foo.nut")

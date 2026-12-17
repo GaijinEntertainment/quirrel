@@ -1,0 +1,45 @@
+0: null, null, null, null, null, null
+0: null, null, null, null, null, null
+0 flags: a 0, x 0, dyn 0, missing 0
+1: 1, null, null, null, null, null
+1: 1, null, null, null, null, null
+1 flags: a 0, x 0, dyn 0, missing 0
+2: null, null, 5, null, null, null
+2: null, null, 5, null, null, null
+2 flags: a 0, x 0, dyn 0, missing 0
+3: 1, null, null, null, null, null
+3: 1, null, null, null, null, null
+3 flags: a 1, x 0, dyn 0, missing 0
+4: null, null, null, 1, null, null
+4: null, null, null, 1, null, null
+4 flags: a 0, x 0, dyn 0, missing 0
+5: null, null, null, 2, 42, null
+5: null, null, null, 2, 42, null
+5 flags: a 0, x 0, dyn 0, missing 0
+6: null, null, null, 1, null, null
+6: null, null, null, 1, null, null
+6 flags: a 0, x 1, dyn 0, missing 0
+7: null, null, null, 1, null, null
+7: null, null, null, 1, null, null
+7 flags: a 0, x 0, dyn 0, missing 0
+8: null, null, null, null, null, null
+8: null, null, null, null, null, null
+8 flags: a 0, x 0, dyn 0, missing 0
+9: null, null, null, null, null, null
+9: null, null, null, null, null, null
+9 flags: a 0, x 0, dyn 0, missing 0
+10: null, null, null, null, null, null
+10: null, null, null, null, null, null
+10 flags: a 0, x 0, dyn 0, missing 0
+11: null, null, null, 2, 42, null
+11: null, null, null, 2, 42, null
+11 flags: a 0, x 1, dyn 1, missing 0
+12: 1, null, null, null, null, null
+12: 1, null, null, null, null, null
+12 flags: a 0, x 0, dyn 0, missing 0
+13: 1, null, null, null, null, null
+13: 1, null, null, null, null, null
+13 flags: a 0, x 0, dyn 0, missing 0
+type method: function, function
+_get error: Error in '_get' metamethod: boom
+_get error: Error in '_get' metamethod: boom

@@ -441,17 +441,11 @@ def harness_labels():
 
 
 def check_bench(site, errors):
-    """The committed numbers must describe the interpreters the harness runs now.
-
-    A renamed row is the failure this catches: run_tests writes by label and -u
-    keeps the rows a run does not measure, so an interpreter bumped in
-    bench/benchmarks.py and refreshed with -u leaves the old label on the page
-    beside the new one, and both render as measured.
-    """
     if not site.bench:
         return                  # nobody has run the harness; the page says so
     results = site.bench["results"]
     featured = site.bench.get("featured")
+    samples = site.bench.get("samples")
     labels = {label for rows in results.values() for label in rows}
 
     measured = harness_labels()
@@ -470,6 +464,13 @@ def check_bench(site, errors):
             if not isinstance(value, (int, float)):
                 errors.append(f"content/_bench.json: {workload!r}/{label!r} is {value!r}, "
                               "not a time; the interpreter failed to run")
+
+            if samples is not None:
+                processes = samples.get(workload, {}).get(label, [])
+                seconds = [t for proc in processes for t in proc["seconds"]]
+                if not seconds or min(seconds) != value:
+                    errors.append(f"content/_bench.json: {workload!r}/{label!r} "
+                                  "does not match the minimum recorded sample")
 
 
 def report_coverage(site):

@@ -1,0 +1,18 @@
+WARNING: w334 (subst-argument-index) Substitution references positional placeholder '{1}' but only 1 argument(s) passed; it will be left as literal text.
+testData/static_analyzer/w334_const_receiver.nut:4:8
+
+let tmpl = "{0}:{1}:{2}"
+let a = FMT.subst(1)
+        ^--
+let b = tmpl.subst(1, 2)
+
+
+WARNING: w334 (subst-argument-index) Substitution references positional placeholder '{2}' but only 2 argument(s) passed; it will be left as literal text.
+testData/static_analyzer/w334_const_receiver.nut:5:8
+
+let a = FMT.subst(1)
+let b = tmpl.subst(1, 2)
+        ^---
+// these must NOT warn:
+
+

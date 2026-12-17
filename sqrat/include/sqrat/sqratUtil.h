@@ -29,7 +29,15 @@
 #if !defined(_SQRAT_UTIL_H_)
 #define _SQRAT_UTIL_H_
 
-#ifdef USE_SQRAT_CONFIG
+#ifdef SQRAT_CONFIG_HEADER
+
+  #define _SQRAT_CH_STR(x) #x
+  #define _SQRAT_CH_STR2(x) _SQRAT_CH_STR(x)
+  #include _SQRAT_CH_STR2(SQRAT_CONFIG_HEADER)
+  #undef _SQRAT_CH_STR
+  #undef _SQRAT_CH_STR2
+
+#elif defined(USE_SQRAT_CONFIG)
 
   #include "sqratConfig.h"
 
@@ -58,14 +66,17 @@
 #define SQRAT_STD std
 #endif
 
+#include <new>
+
 #if defined(SQRAT_HAS_EASTL)
 # include <EASTL/string.h>
 # include <EASTL/string_view.h>
 # include <EASTL/unordered_map.h>
 # include <EASTL/unordered_set.h>
 # include <EASTL/vector_map.h>
-# include <EASTL/shared_ptr.h>
 # include <EASTL/optional.h>
+# include <EASTL/memory.h>
+# include <EASTL/functional.h>
 EA_DISABLE_ALL_VC_WARNINGS()
 #else
 # include <string>
@@ -74,7 +85,7 @@ EA_DISABLE_ALL_VC_WARNINGS()
 # include <unordered_map>
 # include <unordered_set>
 # include <memory>
-# include <tuple>
+# include <functional>
 # include <type_traits>
 # include <optional>
 #endif
@@ -86,14 +97,10 @@ namespace Sqrat {
   using string = eastl::basic_string<char>;
   using string_view = eastl::basic_string_view<char>;
   template <class T> using hash = eastl::hash<T>;
-  template <class T> using shared_ptr = eastl::shared_ptr<T>;
-  template <class T> using weak_ptr = eastl::weak_ptr<T>;
 #else
   using string = std::basic_string<char>;
   using string_view = std::basic_string_view<char>;
   template <class T> using hash = std::hash<T>;
-  template <class T> using shared_ptr = std::shared_ptr<T>;
-  template <class T> using weak_ptr = std::weak_ptr<T>;
 #endif //defined(SQRAT_HAS_EASTL)
 
 #if defined(SQRAT_HAS_EASTL)
@@ -133,8 +140,11 @@ namespace Sqrat {
 #endif
 
 
-template <typename T>
-void SQRAT_UNUSED(const T&) {}
+// std::construct_at is C++20 and EASTL lacks it; use SQRAT_STD::construct_at once both flavors have it
+template <class T, class... Args>
+T* construct_at(T* p, Args&&... args) {
+    return ::new (static_cast<void*>(p)) T(SQRAT_STD::forward<Args>(args)...);
+}
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -163,68 +173,14 @@ inline string FormatTypeError(HSQUIRRELVM vm, SQInteger idx, const char *expecte
 }
 
 
-/// Returns the last error that occurred with a Squirrel VM (not associated with Sqrat errors)
-inline string LastErrorString(HSQUIRRELVM vm) {
-    const char* sqErr = "n/a";
-    sq_getlasterror(vm);
-    if (sq_gettype(vm, -1) == OT_NULL) {
-        sq_pop(vm, 1);
-        return string();
-    }
-    sq_tostring(vm, -1);
-    sq_getstring(vm, -1, &sqErr);
-    string res(sqErr);
-    sq_pop(vm, 2);
-    return res;
-}
-
 template<class Obj>
 SQInteger ImplaceFreeReleaseHook(HSQUIRRELVM, SQUserPointer p, SQInteger)
 {
-  SQRAT_UNUSED(p); // for Obj without destructor
-  static_cast<Obj*>(p)->~Obj();
+  SQRAT_STD::destroy_at(static_cast<Obj*>(p));
   return 1;
 }
 
 template<class T, class = void> struct Var;
-
-// utilities for manipulations with variadic templates arguments
-namespace vargs {
-
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4100)
-#endif
-  template <class Func, class Tuple, size_t... Indexes>
-  auto apply_helper(Func pf, SQRAT_STD::index_sequence<Indexes...>, Tuple &args)
-  {
-    return pf(SQRAT_STD::get<Indexes>(args).value...);
-  }
-
-  template <class Func, class Tuple>
-  auto apply(Func pf, Tuple &&args)
-  {
-    constexpr auto argsN = SQRAT_STD::tuple_size<SQRAT_STD::decay_t<Tuple>>::value;
-    return apply_helper(pf, SQRAT_STD::make_index_sequence<argsN>(), args);
-  }
-
-  template <class C, class Member, class Tuple, size_t... Indexes>
-  auto apply_member_helper(C *ptr, Member pf, SQRAT_STD::index_sequence<Indexes...>,
-                           Tuple &args)
-  {
-    return (ptr->*pf)(SQRAT_STD::get<Indexes>(args).value...);
-  }
-
-  template <class C, class Member, class Tuple>
-  auto apply_member(C *ptr, Member pf, Tuple &&args)
-  {
-    constexpr auto argsN = SQRAT_STD::tuple_size<SQRAT_STD::decay_t<Tuple>>::value;
-    return apply_member_helper(ptr, pf, SQRAT_STD::make_index_sequence<argsN>(), args);
-  }
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-}
 
 template<typename ...Tn>
 using disjunction = SQRAT_STD::disjunction<Tn...>;

@@ -61,7 +61,8 @@ inline unsigned sq_log2(unsigned x)
 #endif
 }
 
-//sqvector mini vector class, supports objects by value
+// sqvector moves its items with realloc and memmove, so T must stay valid
+// after a bytewise copy to a new address (no pointers into itself).
 template<typename T, typename SizeT = uint32_t> class sqvector
 {
 public:
@@ -74,7 +75,7 @@ public:
         , _alloc_ctx(ctx)
     {
     }
-    sqvector(const sqvector<T>& v)
+    sqvector(const sqvector& v)
         : _vals(NULL)
         , _size(0)
         , _allocated(0)
@@ -82,7 +83,32 @@ public:
     {
         copy(v);
     }
-    void copy(const sqvector<T>& v)
+    sqvector(sqvector&& v) noexcept
+        : _vals(v._vals)
+        , _size(v._size)
+        , _allocated(v._allocated)
+        , _alloc_ctx(v._alloc_ctx)
+    {
+        v._vals = NULL;
+        v._size = 0;
+        v._allocated = 0;
+    }
+    sqvector& operator=(const sqvector& v) = delete;
+    sqvector& operator=(sqvector&& v) noexcept
+    {
+        if (this != &v) {
+            _releasedata();
+            _vals = v._vals;
+            _size = v._size;
+            _allocated = v._allocated;
+            _alloc_ctx = v._alloc_ctx;
+            v._vals = NULL;
+            v._size = 0;
+            v._allocated = 0;
+        }
+        return *this;
+    }
+    void copy(const sqvector& v)
     {
         if (_alloc_ctx != v._alloc_ctx) {
             _releasedata();
@@ -162,7 +188,7 @@ public:
         }
         _size--;
     }
-    size_type capacity() { return _allocated; }
+    size_type capacity() const { return _allocated; }
     inline T &back() const { return _vals[_size - 1]; }
     inline T& operator[](size_type pos) const{ return _vals[pos]; }
     T* _vals;

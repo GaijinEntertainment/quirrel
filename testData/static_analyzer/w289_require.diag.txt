@@ -1,0 +1,18 @@
+WARNING: w289 (param-pos) The function parameter 'item_id' seems to be in the wrong position.
+testData/static_analyzer/w289_require.nut:7:21
+
+return [
+  setItem(isVisible, item_id)
+                     ^------
+  setItem(item_id, item_id)
+
+
+WARNING: w289 (param-pos) The function parameter 'isVisible' seems to be in the wrong position.
+testData/static_analyzer/w289_require.nut:7:10
+
+return [
+  setItem(isVisible, item_id)
+          ^--------
+  setItem(item_id, item_id)
+
+

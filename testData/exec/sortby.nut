@@ -3,6 +3,7 @@
 // The output must not depend on how the key function is called: each case runs again under a debug hook, which takes
 // the old call, and prints the second result only when it differs.
 from "debug" import setdebughook, collectgarbage
+from "test.native" import takes_four_args
 
 local rngState = 12345
 function rnd(n) {
@@ -80,6 +81,11 @@ show("key resizes the array", function() {
   a.sortby(function(v) { if (v == 9) a.append(0); return v })
   return a
 })
+show("key shrinks the array", function() {
+  let a = [5, 3, 9, 1]
+  a.sortby(function(v) { if (v == 9) a.pop(); return v })
+  return a
+})
 show("keys with _cmp", function() {
   let Rev = class {
     v = 0
@@ -101,6 +107,16 @@ show("key _cmp resizes the array", function() {
   a.sortby(@(v) Key(v))
   return a
 })
+show("key _cmp shrinks the array", function() {
+  let a = [5, 3, 9, 1]
+  let Key = class {
+    v = 0
+    constructor(x) { this.v = x }
+    function _cmp(other) { if (a.len() > 2) a.pop(); return this.v <=> other.v }
+  }
+  a.sortby(@(v) Key(v))
+  return a
+})
 show("deep key, three params", function() {
   function depth(n) { return n == 0 ? 0 : 1 + depth(n - 1) }
   return [5, 3, 9, 1].sortby(@(v, _i, arr) depth(500) + arr.len() - v)
@@ -113,6 +129,74 @@ show("under a debug hook", function() {
   println($"  hook saw the calls: {calls == 4}")
   return r
 })
+
+show("field key, as a stable sort", function() {
+  let src = array(100).map(@(_v, i) { k = rnd(20), i })
+  let byField = clone src
+  byField.sortby("k")
+  let byCmp = clone src
+  byCmp.sort(@(a, b) a.k <=> b.k)
+  return byField.len() == src.len() && byField.reduce(@(ok, v, i) ok && v == byCmp[i], true)
+})
+show("field key, instances", function() {
+  let P = class {
+    score = 0
+    constructor(s) { this.score = s }
+  }
+  return [P(5), P(3), P(9)].sortby("score").map(@(p) p.score)
+})
+function sortByGet(getKey) {
+  let values = []
+  let P = class {
+    v = 0
+    constructor(x) { this.v = x }
+    function _get(key) { if (key == "neg") return getKey(values, this.v); throw null }
+  }
+  values.append(P(5), P(3), P(9))
+  return values.sortby("neg").map(@(p) p.v)
+}
+show("field key, _get", @() sortByGet(@(_values, v) -v))
+show("field key, _get throws", @() sortByGet(function(_values, _v) { throw "boom" }))
+show("field key, _get shrinks the array", @() sortByGet(@(values, _v) values.pop().v))
+show("field key missing, array unchanged", function() {
+  let a = [{ k = 2 }, { n = 1 }, { k = 0 }]
+  try {
+    a.sortby("k")
+  } catch (e)
+    return $"{e}: {",".join(a.map(@(v) $"{v?.k}"))}"
+  return "no error"
+})
+show("field key is not a type method", @() ["pear", "fig"].sortby("len"))
+show("field key of a weakref", function() {
+  let owners = [{ k = 2 }, { k = 1 }]
+  return owners.map(@(v) v.weakref()).sortby("k").map(@(v) v.k)
+})
+show("integer key", @() [[2], [1]].sortby(0))
+
+show("null and bool keys", @() [3, 1, 2].sortby(@(v) v == 1 ? null : v == 2))
+show("null keys first", @() [{ k = 3, i = 0 }, { i = 1 }, { k = 1.5, i = 2 }, { i = 3 }].sortby(@(v) v?.k).map(@(v) v.i))
+show("null keys first, strings", @() ["b", null, "a"].sortby(@(v) v))
+show("table key, array unchanged", function() {
+  let a = [5, 3, 9]
+  try {
+    a.sortby(@(v) v == 3 ? {} : v)
+  } catch (e)
+    return $"{e}: {",".join(a.map(@(v) $"{v}"))}"
+  return "no error"
+})
+show("array field key", @() [{ k = [1] }, { k = [0] }].sortby("k"))
+show("function key", @() [5, 3].sortby(@(v) @() v))
+show("class key", @() [5, 3].sortby(@(_v) class {}))
+show("instance key without _cmp", function() {
+  let P = class {}
+  return [5, 3].sortby(@(_v) P())
+})
+show("one element, invalid key not read", @() [{}].sortby(@(v) v).len())
+show("one element, missing field key not read", @() [{}].sortby("k").len())
+
+show("key param with a default", @() [5, 3, 9].sortby(@(v, _i, _arr, extra = 10) extra - v))
+show("key with a vararg tail", @() [5, 3, 9].sortby(function(v, _i, _arr, ...) { return v + vargv.len() }))
+show("native key past the budget", @() [5, 3].sortby(takes_four_args))
 
 show("weakref elements keep weak ownership", function() {
   let owners = array(40).map(@(_v, i) { k = 39 - i })

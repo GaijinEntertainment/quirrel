@@ -1,6 +1,11 @@
 /*  see copyright notice in squirrel.h */
 #pragma once
 
+#include <squirrel.h>
+#include <sqstdio.h>
+
+#define SQSTD_BLOB_TYPE_TAG ((SQUnsignedInteger)(SQSTD_STREAM_TYPE_TAG | 0x00000002))
+
 struct SQBlob : public SQStream
 {
     SQBlob(SQAllocContext alloc_ctx, SQInteger size)

@@ -48,7 +48,6 @@ SQFuncState::SQFuncState(SQSharedState *ss,SQFuncState *parent,SQCompilationCont
         _bgenerator = false;
         _purefunction = false;
         _nodiscard = false;
-        _isAsync = false;
         _outers = 0;
         _hoistLevel = 0;
         _ss = ss;
@@ -136,10 +135,6 @@ SQInteger SQFuncState::PushTarget(SQInteger n)
     n=AllocStackPos();
     _targetstack.push_back(n);
     return n;
-}
-
-SQInteger SQFuncState::GetUpTarget(SQInteger n){
-    return _targetstack[((_targetstack.size()-1)-n)];
 }
 
 SQInteger SQFuncState::TopTarget(){
@@ -323,6 +318,12 @@ void SQFuncState::DiscardTarget()
             if(pi._arg0 == discardedtarget) {
                 pi._arg0 = 0xFF;
             }
+            break;
+        case _OP_DATA_NOP: // the hint word of a SET_LITERAL
+            if(size > 1 && _instructions[size-2].op == _OP_SET_LITERAL && _instructions[size-2]._arg0 == discardedtarget) {
+                _instructions[size-2]._arg0 = 0xFF;
+            }
+            break;
         }
     }
 }
@@ -338,7 +339,8 @@ void SQFuncState::AddInstruction(SQInstruction &i)
         SQInstruction &pi = _instructions[size-1];//previous instruction
         switch(i.op) {
         case _OP_JZ: {
-            if( pi.op == _OP_CMP && pi._arg1 < 0xFF) {
+            // only a JZ on the result of the CMP: a condition in a local has no code, and its JZ can follow any CMP
+            if( pi.op == _OP_CMP && pi._arg1 < 0xFF && pi._arg0 == i._arg0 && !IsLocal(pi._arg0)) {
                 pi.op = _OP_JCMP;
                 pi._arg0 = (unsigned char)pi._arg1;
                 pi._arg3 |= (uint8_t(i._arg2 ? 1 : 0)<<3);
@@ -397,6 +399,7 @@ void SQFuncState::AddInstruction(SQInstruction &i)
             break;
         case _OP_SETI:
         case _OP_SETK:
+        case _OP_SET_LITERAL:
         case _OP_NEWSLOTK:
             if(i._arg0 == i._arg3) {
                 i._arg0 = 0xFF;
@@ -491,6 +494,18 @@ void SQFuncState::AddInstruction(SQInstruction &i)
                 if(pi._arg0 == i._arg1 && !IsLocal(pi._arg0))
                 {
                     pi._arg0 = i._arg0;
+                    _optimization = false;
+                    return;
+                }
+            }
+
+            // the instruction after a GET_LITERAL is its hint word
+            if(pi.op == _OP_DATA_NOP && size >= 2)
+            {
+                SQInstruction &gi = _instructions[size-2];
+                if(gi.op == _OP_GET_LITERAL && gi._arg0 == i._arg1 && !IsLocal(gi._arg0))
+                {
+                    gi._arg0 = i._arg0;
                     _optimization = false;
                     return;
                 }
@@ -606,7 +621,6 @@ SQFunctionProto *SQFuncState::BuildProto()
     f->_bgenerator = _bgenerator;
     f->_purefunction = _purefunction;
     f->_nodiscard = _nodiscard;
-    f->_isAsync = _isAsync;
     bool derivedName = _stringval(_name)[0] == '(';
     if (derivedName) {
         char buf[256];

@@ -69,7 +69,6 @@
     DEF_TREE_OP(INLINE_CONST), \
     DEF_TREE_OP(SPREAD), \
     DEF_TREE_OP(RESUME), \
-    DEF_TREE_OP(AWAIT), \
     DEF_TREE_OP(CLONE), \
     DEF_TREE_OP(PAREN), \
     DEF_TREE_OP(CODE_BLOCK_EXPR), \
@@ -718,16 +717,16 @@ protected:
     // Incremental building - call setSpanEnd() after body is set
     FunctionExpr(enum TreeOp op, Arena *arena, SourceLoc start, const char *name, Id *nameId = nullptr)
         : Expr(op, {start, SourceLoc::invalid()}), _arena(arena), _parameters(arena), _name(name), _nameId(nameId),
-        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _async(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
+        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
 
 public:
     FunctionExpr(Arena *arena, SourceLoc start, Id *nameId)
         : Expr(TO_FUNCTION, {start, SourceLoc::invalid()}), _arena(arena), _parameters(arena), _name(nameId->name()), _nameId(nameId),
-        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _async(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
+        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
 
     FunctionExpr(Arena *arena, SourceLoc start, const char *name)
         : Expr(TO_FUNCTION, {start, SourceLoc::invalid()}), _arena(arena), _parameters(arena), _name(name), _nameId(nullptr),
-        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _async(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
+        _vararg(false), _body(NULL), _lambda(false), _pure(false), _nodiscard(false), _sourcename(NULL), _hoistingLevel(0), _resultTypeMask(~0u) {}
 
     void addParameter(SourceSpan nameSpan, const char *name, Expr *defaultVal = NULL) {
         _parameters.push_back(new (_arena) ParamDecl(nameSpan, name, defaultVal));
@@ -760,8 +759,6 @@ public:
     void setNodiscard(bool v) { _nodiscard = v; }
     bool isNodiscard() const { return _nodiscard; }
 
-    void setAsync(bool v) { _async = v; }
-    bool isAsync() const { return _async; }
 
     int hoistingLevel() const { return _hoistingLevel; }
     void hoistBy(int level) { _hoistingLevel += level; }
@@ -781,7 +778,6 @@ private:
     bool _lambda;
     bool _pure;
     bool _nodiscard;
-    bool _async;
 
     const char *_sourcename;
     int _hoistingLevel;
@@ -918,6 +914,12 @@ private:
 class RootBlock : public Block {
 public:
     RootBlock(Arena *arena, SourceLoc start) : Block(arena, start, true) {}
+
+    void markLinesRemapped() { _linesRemapped = true; }
+    bool linesRemapped() const { return _linesRemapped; }
+
+private:
+    bool _linesRemapped = false;
 };
 
 class CodeBlockExpr : public Expr {
@@ -1069,31 +1071,22 @@ private:
     SwitchCase _defaultCase;
 };
 
-struct CatchClause {
-    Id *type;          // null => catch-all (matches anything)
-    Id *exception;
-    Statement *body;
-};
-
 class TryStatement : public Statement {
 public:
-    // Incremental building - call finalize() after clauses are added
-    TryStatement(SourceLoc start, Arena *arena, Statement *t)
-        : Statement(TO_TRY, {start, SourceLoc::invalid()}), _tryStmt(t), _catches(arena) {}
-
-    void addCatch(Id *type, Id *exc, Statement *body) { _catches.push_back({ type, exc, body }); }
-    void finalize(SourceLoc end) { setSpanEnd(end); }
+    TryStatement(SourceLoc start, Statement *t, Id *exc, Statement *c)
+        : Statement(TO_TRY, {start, c->sourceSpan().end}), _tryStmt(t), _exception(exc), _catchStmt(c) {}
 
     void visitChildren(Visitor *visitor);
     void transformChildren(Transformer *transformer);
 
     Statement *tryStatement() const { return _tryStmt; }
-    ArenaVector<CatchClause> &catches() { return _catches; }
-    const ArenaVector<CatchClause> &catches() const { return _catches; }
+    Id *exceptionId() const { return _exception; }
+    Statement *catchStatement() const { return _catchStmt; }
 
 private:
     Statement *_tryStmt;
-    ArenaVector<CatchClause> _catches;
+    Id *_exception;
+    Statement *_catchStmt;
 };
 
 class TerminateStatement : public Statement {
@@ -1358,7 +1351,6 @@ void Node::visit(V *visitor) {
     case TO_NEG:
     case TO_TYPEOF:
     case TO_RESUME:
-    case TO_AWAIT:
     case TO_CLONE:
     case TO_PAREN:
     case TO_DELETE:
@@ -1473,7 +1465,6 @@ Node *Node::transform(T *transformer) {
   case TO_NEG:
   case TO_TYPEOF:
   case TO_RESUME:
-  case TO_AWAIT:
   case TO_CLONE:
   case TO_PAREN:
   case TO_DELETE:

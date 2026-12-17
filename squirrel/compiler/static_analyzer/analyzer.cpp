@@ -8,6 +8,8 @@
 #include "checker_visitor.h"
 #include "global_state.h"
 
+#include <algorithm>
+
 
 namespace SQCompilation {
 
@@ -59,6 +61,17 @@ StaticAnalyzer::StaticAnalyzer(SQCompilationContext &ctx)
 }
 
 
+typedef std::unordered_map<std::string, std::vector<IdLocation>> GlobalNamesMap;
+
+static std::vector<const GlobalNamesMap::value_type *> sortedByName(const GlobalNamesMap &map) {
+  std::vector<const GlobalNamesMap::value_type *> entries;
+  entries.reserve(map.size());
+  for (const auto &kv : map)
+    entries.push_back(&kv);
+  std::sort(entries.begin(), entries.end(), [](auto a, auto b) { return a->first < b->first; });
+  return entries;
+}
+
 void StaticAnalyzer::reportGlobalNamesWarnings(HSQUIRRELVM vm) {
   auto errorFunc = _ss(vm)->_compilererrorhandler;
 
@@ -69,9 +82,9 @@ void StaticAnalyzer::reportGlobalNamesWarnings(HSQUIRRELVM vm) {
 
   std::string message;
 
-  for (auto it = declaredGlobals.begin(); it != declaredGlobals.end(); ++it) {
-    const char *name = it->first.c_str();
-    const auto &declarations = it->second;
+  for (const auto *entry : sortedByName(declaredGlobals)) {
+    const char *name = entry->first.c_str();
+    const auto &declarations = entry->second;
 
     if (declarations.size() == 1)
       continue;
@@ -89,8 +102,8 @@ void StaticAnalyzer::reportGlobalNamesWarnings(HSQUIRRELVM vm) {
 
   // 2. Check undefined usages
 
-  for (auto it = usedGlobals.begin(); it != usedGlobals.end(); ++it) {
-    const std::string &id = it->first;
+  for (const auto *entry : sortedByName(usedGlobals)) {
+    const std::string &id = entry->first;
 
     bool isKnownBinding = knownBindings.find(id) != knownBindings.end();
     if (isKnownBinding)
@@ -99,7 +112,7 @@ void StaticAnalyzer::reportGlobalNamesWarnings(HSQUIRRELVM vm) {
     if (declaredGlobals.find(id) != declaredGlobals.end())
       continue;
 
-    const auto &usages = it->second;
+    const auto &usages = entry->second;
 
     for (int32_t i = 0; i < usages.size(); ++i) {
       const IdLocation &loc = usages[i];
@@ -122,9 +135,9 @@ void StaticAnalyzer::checkTrailingWhitespaces(HSQUIRRELVM vm, const char *source
   int32_t line = 1;
   int32_t column = 1;
 
-  for (size_t idx = 0; idx + 1 < codeSize; ++idx, ++column) { // idx+1: codeSize is unsigned, 0-1 wraps
+  for (size_t idx = 0; idx < codeSize; ++idx, ++column) {
     if (isSpaceOrTab(code[idx])) {
-      int next = code[idx + 1];
+      int next = idx + 1 < codeSize ? code[idx + 1] : 0;
       if (!next || next == '\n' || next == '\r') {
         ctx.reportDiagnostic(DiagnosticsId::DI_SPACE_AT_EOL, line, column - 1, 1);
       }

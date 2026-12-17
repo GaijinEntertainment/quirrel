@@ -3,7 +3,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <setjmp.h>
-#include <sqstdstring.h>
+#include "sqstdrex.h"
 #include <sq_char_class.h>
 
 #define SQREX_DEBUG 0
@@ -52,17 +52,44 @@ typedef int SQRexNodeType;
 
 typedef struct tagSQRexNode{
     SQRexNodeType type;
+    bool useContinuation;
     SQInteger left;
     SQInteger right;
     SQInteger next;
+
+    bool isByte() const {
+        return next == -1 && (type <= SQ_MAX_CHAR || type == OP_DOT || type == OP_CLASS
+            || type == OP_NCLASS || type == OP_CCLASS);
+    }
 }SQRexNode;
 
 // one committed repetition of a greedy quantifier: where it ended and which
 // of the atom's alternative matches (in leftmost-first order) was taken
 typedef struct tagSQRexRep{
     const char *pos;
-    SQInteger k;
+    SQInteger k; // Negative counts extra empty first solutions.
+
+    SQInteger solution() const { return k < 0 ? 0 : k; }
 }SQRexRep;
+
+struct SQRexByteSet {
+    unsigned char bits[32];
+
+    void add(unsigned int c) { bits[c >> 3] |= 1u << (c & 7); }
+    void addRange(unsigned int lo, unsigned int hi) {
+        unsigned int first = lo >> 3, last = hi >> 3;
+        unsigned int lower = 0xffu << (lo & 7);
+        unsigned int upper = 0xffu >> (7 - (hi & 7));
+        if(first == last)
+            bits[first] |= lower & upper;
+        else {
+            bits[first] |= lower;
+            bits[last] |= upper;
+            memset(bits + first + 1, 0xff, last - first - 1);
+        }
+    }
+    bool contains(unsigned char c) const { return (bits[c >> 3] & (1u << (c & 7))) != 0; }
+};
 
 struct SQRex{
     SQAllocContext _alloc_ctx;
@@ -71,6 +98,11 @@ struct SQRex{
     const char *_p;
     SQInteger _first;
     SQRexNode *_nodes;
+    const SQRexNode *_body;
+    SQRexByteSet *_classes;
+    SQInteger _nclasses;
+    bool _anchored;
+    const char *_skipThrough;
     SQInteger _nallocated;
     SQInteger _nsize;
     SQInteger _depth;
@@ -82,10 +114,9 @@ struct SQRex{
     SQRexMatch *_capsnaps; // scratch stack of capture snapshots shared by nested greedy frames
     SQInteger _capsnapalloc;
     SQInteger _capsnapused;
-    SQInteger _skip;   // atom solutions left to skip during enumeration
     SQInteger _steps;  // step budget left in the current match call
     SQBool _aborted;   // budget or memory exhausted, the match is unwinding
-    void *_jmpbuf;
+    jmp_buf *_jmpbuf;
     const char **_error;
 };
 
@@ -100,12 +131,20 @@ static SQInteger sqstd_rex_stepbudget(SQInteger len)
 }
 
 static SQInteger sqstd_rex_list(SQRex *exp);
+static void sqstd_rex_error(SQRex *exp, const char *error);
+
+#define SQREX_MAX_NODES 2000
 
 static SQInteger sqstd_rex_newnode(SQRex *exp, SQRexNodeType type)
 {
+    if(exp->_nsize >= SQREX_MAX_NODES)
+        sqstd_rex_error(exp, "pattern too complex");
     SQRexNode n;
     n.type = type;
+    n.useContinuation = false;
     n.next = n.right = n.left = -1;
+    if(type == OP_CLASS || type == OP_NCLASS)
+        exp->_nclasses++;
     if(type == OP_EXPR)
         n.right = exp->_nsubexpr++;
     if(exp->_nallocated < (exp->_nsize + 1)) {
@@ -121,30 +160,13 @@ static SQInteger sqstd_rex_newnode(SQRex *exp, SQRexNodeType type)
 static void sqstd_rex_error(SQRex *exp,const char *error)
 {
     if(exp->_error) *exp->_error = error;
-    longjmp(*((jmp_buf*)exp->_jmpbuf),-1);
+    longjmp(*exp->_jmpbuf,-1);
 }
 
 static void sqstd_rex_expect(SQRex *exp, SQInteger n){
     if((*exp->_p) != n)
         sqstd_rex_error(exp, "expected paren");
     exp->_p++;
-}
-
-static char sqstd_rex_escapechar(SQRex *exp)
-{
-    if(*exp->_p == SQREX_SYMBOL_ESCAPE_CHAR){
-        exp->_p++;
-        if(*exp->_p == '\0') sqstd_rex_error(exp,"letter expected");
-        switch(*exp->_p) {
-        case 'v': exp->_p++; return '\v';
-        case 'n': exp->_p++; return '\n';
-        case 't': exp->_p++; return '\t';
-        case 'r': exp->_p++; return '\r';
-        case 'f': exp->_p++; return '\f';
-        default: return (*exp->_p++);
-        }
-    } else if(!sq_isprint(*exp->_p)) sqstd_rex_error(exp,"letter expected");
-    return (*exp->_p++);
 }
 
 static SQInteger sqstd_rex_charclass(SQRex *exp,SQInteger classid)
@@ -174,7 +196,8 @@ static SQInteger sqstd_rex_charnode(SQRex *exp,SQBool isclass)
                 }
             case 'm':
                 {
-                     exp->_p++; //skip 'm'
+                     if(isclass) sqstd_rex_error(exp,"balanced match in character class");
+                     exp->_p++;
                      if(*exp->_p == '\0') sqstd_rex_error(exp,"balanced chars expected");
                      char cb = *exp->_p; //cb = character begin match
                      exp->_p++;
@@ -208,15 +231,15 @@ static SQInteger sqstd_rex_charnode(SQRex *exp,SQBool isclass)
                 [[fallthrough]];
             default:
                 t = *exp->_p; exp->_p++;
-                return sqstd_rex_newnode(exp,t);
+                return sqstd_rex_newnode(exp,(unsigned char)t);
         }
     }
-    else if(!sq_isprint(*exp->_p)) {
+    else if(sq_iscntrl(*exp->_p)) {
 
         sqstd_rex_error(exp,"letter expected");
     }
     t = *exp->_p; exp->_p++;
-    return sqstd_rex_newnode(exp,t);
+    return sqstd_rex_newnode(exp,(unsigned char)t);
 }
 static SQInteger sqstd_rex_class(SQRex *exp)
 {
@@ -231,17 +254,21 @@ static SQInteger sqstd_rex_class(SQRex *exp)
     chain = ret;
     while(*exp->_p != ']' && *exp->_p != '\0') {
         if(*exp->_p == '-' && first != -1){
-            SQInteger r;
-            exp->_p++; // skip '-'
+            exp->_p++;
             if(*exp->_p == ']') sqstd_rex_error(exp,"unfinished range");
-            r = sqstd_rex_newnode(exp,OP_RANGE);
-            if(exp->_nodes[first].type == OP_CCLASS) sqstd_rex_error(exp,"cannot use character classes in ranges");
-            exp->_nodes[r].left = exp->_nodes[first].type;
-            SQInteger t = sqstd_rex_escapechar(exp);
-            if(exp->_nodes[r].left > t) sqstd_rex_error(exp,"invalid range");
-            exp->_nodes[r].right = t;
-            exp->_nodes[chain].next = r;
-            chain = r;
+            SQInteger lo = exp->_nodes[first].type;
+            // Reuse the pending lower endpoint's slot.
+            exp->_nsize--;
+            sqstd_rex_charnode(exp,SQTrue);
+            SQInteger hi = exp->_nodes[first].type;
+            if(lo > SQ_MAX_CHAR || hi > SQ_MAX_CHAR)
+                sqstd_rex_error(exp,"cannot use character classes in ranges");
+            if(lo > hi) sqstd_rex_error(exp,"invalid range");
+            exp->_nodes[first].type = OP_RANGE;
+            exp->_nodes[first].left = lo;
+            exp->_nodes[first].right = hi;
+            exp->_nodes[chain].next = first;
+            chain = first;
             first = -1;
         }
         else{
@@ -282,16 +309,7 @@ static SQInteger sqstd_rex_parsenumber(SQRex *exp)
 
 static SQInteger sqstd_rex_element(SQRex *exp)
 {
-    exp->_depth++;
-
-    struct AutoDec {
-        AutoDec(SQInteger *varPtr) : varPtr(varPtr) {}
-        ~AutoDec() { (*varPtr)--; }
-        SQInteger *varPtr;
-    } autodec(&exp->_depth);
-
-    if(exp->_depth > 200) sqstd_rex_error(exp, "pattern exceeds maximum allowed nesting depth");
-    if(exp->_nsize > 2000) sqstd_rex_error(exp, "pattern too complex");
+    if(++exp->_depth > 200) sqstd_rex_error(exp, "pattern exceeds maximum allowed nesting depth");
     SQInteger ret = -1;
     switch(*exp->_p)
     {
@@ -372,6 +390,16 @@ static SQInteger sqstd_rex_element(SQRex *exp)
         SQInteger nnode = sqstd_rex_newnode(exp,OP_GREEDY);
         exp->_nodes[nnode].left = ret;
         exp->_nodes[nnode].right = ((SQInteger)p0<<16)|p1;
+        if(p1 == 1) {
+            // Nested scratch must unwind before the tail.
+            SQInteger i = ret;
+            for(; i < nnode; i++) {
+                const SQRexNode &inner = exp->_nodes[i];
+                if(inner.type == OP_GREEDY && !inner.useContinuation && !exp->_nodes[inner.left].isByte())
+                    break;
+            }
+            exp->_nodes[nnode].useContinuation = i == nnode;
+        }
         ret = nnode;
     }
 
@@ -380,21 +408,22 @@ static SQInteger sqstd_rex_element(SQRex *exp)
         exp->_nodes[ret].next = nnode;
     }
 
+    exp->_depth--;
     return ret;
 }
 
 static SQInteger sqstd_rex_list(SQRex *exp)
 {
-    SQInteger ret=-1,e;
+    SQInteger ret;
     if(*exp->_p == SQREX_SYMBOL_BEGINNING_OF_STRING) {
         exp->_p++;
         ret = sqstd_rex_newnode(exp,OP_BOL);
+        if(*exp->_p && *exp->_p != ')' && *exp->_p != SQREX_SYMBOL_BRANCH) {
+            SQInteger body = sqstd_rex_element(exp);
+            exp->_nodes[ret].next = body;
+        }
     }
-    e = sqstd_rex_element(exp);
-    if(ret != -1) {
-        exp->_nodes[ret].next = e;
-    }
-    else ret = e;
+    else ret = sqstd_rex_element(exp);
 
     if(*exp->_p == SQREX_SYMBOL_BRANCH) {
         SQInteger temp,tright;
@@ -436,23 +465,49 @@ static SQBool sqstd_rex_isword(char c)
     return (sq_isalnum(c) || c == '_') ? SQTrue : SQFalse;
 }
 
-static SQBool sqstd_rex_matchclass(SQRex* exp,SQRexNode *node,char c)
+static void sqstd_rex_compileclasses(SQRex *exp)
 {
-    do {
-        switch(node->type) {
-            case OP_RANGE:
-                if((unsigned char)c >= node->left && (unsigned char)c <= node->right) return SQTrue;
-                break;
-            case OP_CCLASS:
-                if(sqstd_rex_matchcclass(node->left,c)) return SQTrue;
-                break;
-            default:
-                if(c == node->type)return SQTrue;
+    if(!exp->_nclasses)
+        return;
+    size_t bytes = exp->_nclasses * sizeof(SQRexByteSet);
+    exp->_classes = (SQRexByteSet *)sq_malloc(exp->_alloc_ctx, bytes);
+    if(!exp->_classes)
+        sqstd_rex_error(exp, "out of memory");
+    memset(exp->_classes, 0, bytes);
+    SQInteger index = 0;
+    for(SQInteger i = 0; i < exp->_nsize; i++) {
+        SQRexNode &node = exp->_nodes[i];
+        if(node.type != OP_CLASS && node.type != OP_NCLASS)
+            continue;
+        SQRexByteSet &set = exp->_classes[index];
+        for(SQInteger j = node.left; j != -1; j = exp->_nodes[j].next) {
+            const SQRexNode &item = exp->_nodes[j];
+            if(item.type == OP_RANGE)
+                set.addRange((unsigned int)item.left, (unsigned int)item.right);
+            else if(item.type == OP_CCLASS) {
+                for(int c = 0; c <= SQ_MAX_CHAR; c++)
+                    if(sqstd_rex_matchcclass(item.left, (char)c))
+                        set.add(c);
+            }
+            else
+                set.add(item.type);
         }
-    } while((node->next != -1) && (node = &exp->_nodes[node->next]));
-    return SQFalse;
+        node.left = index++;
+    }
 }
 
+static bool sqstd_rex_anchored(const SQRex *exp, SQInteger id)
+{
+    const SQRexNode &node = exp->_nodes[id];
+    switch(node.type) {
+    case OP_BOL: return true;
+    case OP_OR: return sqstd_rex_anchored(exp, node.left) && sqstd_rex_anchored(exp, node.right);
+    case OP_EXPR:
+    case OP_NOCAPEXPR: return sqstd_rex_anchored(exp, node.left);
+    case OP_GREEDY: return (node.right >> 16) != 0 && sqstd_rex_anchored(exp, node.left);
+    default: return false;
+    }
+}
 
 // special values for SQRexCont::capture
 #define SQREX_CAPTURE_NONE (-1)
@@ -495,7 +550,7 @@ static const char *sqstd_rex_matchsingle(SQRex *exp, SQRexNode *node, const char
     case OP_NCLASS:
     case OP_CLASS:
         if (str == exp->_eol) return NULL;
-        if(sqstd_rex_matchclass(exp,&exp->_nodes[node->left],*str)?(type == OP_CLASS?SQTrue:SQFalse):(type == OP_NCLASS?SQTrue:SQFalse))
+        if(exp->_classes[node->left].contains(*str) == (type == OP_CLASS))
             return str + 1;
         return NULL;
     case OP_CCLASS:
@@ -511,6 +566,10 @@ static const char *sqstd_rex_matchsingle(SQRex *exp, SQRexNode *node, const char
             SQInteger nesting = 1;
             const char *streol = exp->_eol;
             while (++str < streol) {
+              if (--exp->_steps < 0) {
+                  exp->_aborted = SQTrue;
+                  return NULL;
+              }
               if (*str == ce) {
                 if (--nesting == 0) {
                     return ++str;
@@ -522,7 +581,7 @@ static const char *sqstd_rex_matchsingle(SQRex *exp, SQRexNode *node, const char
         return NULL; // string ends out of balance
     default: /* char */
         if (str == exp->_eol) return NULL;
-        if(*str != node->type) return NULL;
+        if((unsigned char)*str != node->type) return NULL;
         return str + 1;
     }
 }
@@ -626,20 +685,16 @@ static void sqstd_rex_shrinkreps(SQRex *exp)
     }
 }
 
-// find the k-th way (leftmost-first order) the atom chain can match at str.
-// The enumeration terminal rejects the first k solutions, which forces the
-// matcher to backtrack into the atom's alternations and nested quantifiers.
+struct SQRexEnum : SQRexCont {
+    SQInteger skip;
+    const char *start;
+    uint64_t seen;
+};
+
 static const char *sqstd_rex_atomsolution(SQRex *exp, SQInteger atom, const char *str, SQInteger k)
 {
-    SQRexCont endc;
-    endc.capture = SQREX_CAPTURE_ENUM;
-    endc.nodeid = -1;
-    endc.outer = NULL;
-    SQInteger saveskip = exp->_skip; // enumerations nest; keep the outer count
-    exp->_skip = k;
-    const char *r = sqstd_rex_matchchain(exp, atom, str, &endc);
-    exp->_skip = saveskip;
-    return r;
+    SQRexEnum endc = {{SQREX_CAPTURE_ENUM, -1, NULL}, k, str, 0};
+    return sqstd_rex_matchchain(exp, atom, str, &endc);
 }
 
 static const char *sqstd_rex_matchcont(SQRex *exp, SQRexCont *cont, const char *str)
@@ -647,9 +702,18 @@ static const char *sqstd_rex_matchcont(SQRex *exp, SQRexCont *cont, const char *
     if(!cont)
         return str;
     if(cont->capture == SQREX_CAPTURE_ENUM) {
-        if(exp->_skip > 0) {
-            exp->_skip--;
-            return NULL; // reject this solution, keep backtracking for the next
+        SQRexEnum *enumeration = static_cast<SQRexEnum *>(cont);
+        // Equal endpoints leave the same suffix.
+        size_t length = str - enumeration->start;
+        if(length < 64) {
+            uint64_t bit = uint64_t(1) << length;
+            if(enumeration->seen & bit)
+                return NULL;
+            enumeration->seen |= bit;
+        }
+        if(enumeration->skip > 0) {
+            enumeration->skip--;
+            return NULL;
         }
         return str;
     }
@@ -675,39 +739,29 @@ static const char *sqstd_rex_matchcont(SQRex *exp, SQRexCont *cont, const char *
 static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char *str, SQRexCont *cont)
 {
     SQInteger p0 = (node->right >> 16)&0x0000FFFF, p1 = node->right&0x0000FFFF;
-    SQInteger maxrep;
-    if(p1 != 0xFFFF)
-        maxrep = p1; // zero-width iterations can outnumber the remaining input
-    else
-        maxrep = (exp->_eol - str) + 1; // +1: one trailing zero-width repetition
+    const SQInteger maxrep = p1 == 0xFFFF ? INTPTR_MAX : p1;
 
-    // fast path: a single deterministic node of width 1 (dot, class, plain
-    // char) has exactly one solution per position, so a repetition end is just
-    // str + i and no backtracking state has to be stored. A transparent
-    // (?:...) wrapper repeats like its body, and a capturing (X) wrapper only
-    // adds one capture slot that ends up holding the last repetition's char.
+    // Byte counts determine the tail without a stack.
+    // The last capture may be an empty iteration.
     SQRexNode *atomn = &exp->_nodes[node->left];
     while(atomn->type == OP_NOCAPEXPR && atomn->next == -1)
         atomn = &exp->_nodes[atomn->left];
-    SQInteger fastcap = -1; // capture slot to fill on the width-1 fast path
+    SQRexNode *body = atomn;
     if(atomn->type == OP_EXPR && atomn->next == -1) {
-        SQRexNode *body = &exp->_nodes[atomn->left];
+        body = &exp->_nodes[atomn->left];
         while(body->type == OP_NOCAPEXPR && body->next == -1)
             body = &exp->_nodes[body->left];
-        if(body->next == -1 && body->type != OP_GREEDY && body->type != OP_OR
-            && body->type != OP_EXPR && body->type != OP_NOCAPEXPR
-            && body->type != OP_WB && body->type != OP_BOL && body->type != OP_EOL
-            && body->type != OP_MB)
-        {
-            fastcap = atomn->right;
-            atomn = body;
-        }
     }
-    if(atomn->next == -1 && atomn->type != OP_GREEDY && atomn->type != OP_OR
-        && atomn->type != OP_EXPR && atomn->type != OP_NOCAPEXPR
-        && atomn->type != OP_WB && atomn->type != OP_BOL && atomn->type != OP_EOL
-        && atomn->type != OP_MB)
-    {
+    // Optional bytes need only one partition.
+    const bool optionalByte = body->type == OP_GREEDY && body->next == -1
+        && body->right == 1 && exp->_nodes[body->left].isByte();
+    if(optionalByte) {
+        body = &exp->_nodes[body->left];
+        p0 = 0;
+    }
+    if(body->isByte()) {
+        SQInteger fastcap = atomn->type == OP_EXPR ? atomn->right : -1;
+        atomn = body;
         SQInteger cnt = 0;
         const char *s = str;
         while(cnt < maxrep) {
@@ -717,7 +771,10 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
             s = r;
             cnt++;
         }
-        exp->_steps -= cnt; // the scan bypassed matchchain's step accounting
+        // Later starts share the tested repetition ends.
+        if(cnt < maxrep && node == exp->_body)
+            exp->_skipThrough = s;
+        exp->_steps -= cnt;
         if(exp->_steps < 0)
             exp->_aborted = SQTrue;
         const char *savebegin = NULL;
@@ -726,12 +783,21 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
             savebegin = exp->_matches[fastcap].begin;
             savelen = exp->_matches[fastcap].len;
         }
+        if(cnt > p0 && node->next != -1 && atomn->type <= SQ_MAX_CHAR) {
+            int next = exp->_nodes[node->next].type;
+            if(next <= SQ_MAX_CHAR && next != atomn->type)
+                p0 = cnt;
+        }
         for(; cnt >= p0 && !exp->_aborted; cnt--) {
             if(fastcap != -1) {
-                // last-iteration capture semantics: the single char at cnt-1,
-                // or an unset slot when the group matched zero times
-                exp->_matches[fastcap].begin = cnt > 0 ? str + (cnt - 1) : 0;
-                exp->_matches[fastcap].len = cnt > 0 ? 1 : 0;
+                if(optionalByte && cnt < maxrep) {
+                    // The final iteration matched empty.
+                    exp->_matches[fastcap].begin = str + cnt;
+                    exp->_matches[fastcap].len = 0;
+                } else {
+                    exp->_matches[fastcap].begin = cnt > 0 ? str + (cnt - 1) : savebegin;
+                    exp->_matches[fastcap].len = cnt > 0 ? 1 : savelen;
+                }
             }
             const char *r = (node->next != -1)
                 ? sqstd_rex_matchchain(exp, node->next, str + cnt, cont)
@@ -746,10 +812,23 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
         return NULL;
     }
 
+    if(node->useContinuation) {
+        SQRexCont tail = { SQREX_CAPTURE_NONE, node->next, cont };
+        const char *r = sqstd_rex_matchchain(exp, node->left, str, &tail);
+        if(r || p0 || exp->_aborted)
+            return r;
+        return sqstd_rex_matchchain(exp, node->next, str, cont);
+    }
+
     // repetition states live in a scratch stack shared with nested greedy
     // frames; growth may move it, so re-derive the pointer after any recursion
     SQInteger base = exp->_greedyused;
-#define SQREX_REP(i) (exp->_greedyreps[base + (i)])
+    auto push = [exp](const char *pos, SQInteger k) {
+        if(!sqstd_rex_growreps(exp, exp->_greedyused + 1))
+            return false;
+        exp->_greedyreps[exp->_greedyused++] = {pos, k};
+        return true;
+    };
 
     // snapshot the capture slots of the atom subtree: rolled back on failure,
     // replayed to match the committed repetitions on success. The snapshot
@@ -781,25 +860,12 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
                 const char *r = sqstd_rex_atomsolution(exp, node->left, cur, 0);
                 if(!r)
                     break;
-                if(!sqstd_rex_growreps(exp, base + cnt + 1))
-                    break; // scratch cap or memory: aborted
-                if(exp->_greedyused < base + cnt + 1)
-                    exp->_greedyused = base + cnt + 1;
-                SQREX_REP(cnt).pos = r;
-                SQREX_REP(cnt).k = 0;
-                cnt++;
-                if(r == cur) {
-                    // zero-width: more iterations add nothing, but commit up to
-                    // the required minimum so finite {n,m} bounds are satisfied
-                    while(cnt < p0 && sqstd_rex_growreps(exp, base + cnt + 1)) {
-                        if(exp->_greedyused < base + cnt + 1)
-                            exp->_greedyused = base + cnt + 1;
-                        SQREX_REP(cnt).pos = r;
-                        SQREX_REP(cnt).k = 0;
-                        cnt++;
-                    }
+                SQInteger nextCount = r == cur && cnt < p0 ? p0 + (p0 < maxrep) : cnt + 1;
+                if(!push(r, cnt + 1 - nextCount))
                     break;
-                }
+                cnt = nextCount;
+                if(r == cur)
+                    break;
                 cur = r;
             }
             st = ST_TAIL;
@@ -821,33 +887,29 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
         else { // ST_BACKTRACK: switch the last repetition to the atom's next solution
             if(cnt == 0)
                 break;
-            const char *start = (cnt > 1) ? SQREX_REP(cnt-2).pos : str;
-            SQInteger k = SQREX_REP(cnt-1).k + 1;
+            SQRexRep &last = exp->_greedyreps[exp->_greedyused-1];
+            SQInteger k = last.solution() + 1;
+            const SQInteger extra = last.k < 0 ? -last.k : 0;
+            if(last.k < 0)
+                last.k++;
+            else
+                exp->_greedyused--;
+            const char *start = exp->_greedyused > base ? exp->_greedyreps[exp->_greedyused-1].pos : str;
             const char *r = sqstd_rex_atomsolution(exp, node->left, start, k);
             dirty = SQTrue;
             if(r) {
-                SQREX_REP(cnt-1).pos = r;
-                SQREX_REP(cnt-1).k = k;
+                if(!push(r, k))
+                    break;
                 cur = r;
-                if(r == start) {
-                    // zero-width alternative: extending adds nothing, but the
-                    // required minimum must still be reached (same solution k
-                    // repeats at the same position, so the copies stay valid
-                    // for capture replay and further backtracking)
-                    while(cnt < p0 && sqstd_rex_growreps(exp, base + cnt + 1)) {
-                        if(exp->_greedyused < base + cnt + 1)
-                            exp->_greedyused = base + cnt + 1;
-                        SQREX_REP(cnt).pos = r;
-                        SQREX_REP(cnt).k = k;
-                        cnt++;
-                    }
-                    st = ST_TAIL;
-                } else
-                    st = ST_EXTEND;
+                st = r == start && cnt > p0 ? ST_TAIL : ST_EXTEND;
             } else {
-                cnt--; // atom solutions exhausted here; retry with one repetition less
-                cur = (cnt > 0) ? SQREX_REP(cnt-1).pos : str;
-                st = ST_TAIL;
+                // Identical empty copies share exhausted alternatives.
+                if(extra)
+                    exp->_greedyused--;
+                cnt -= extra + 1;
+                // Dropping empty iterations leaves the same tail.
+                st = cur == start ? ST_BACKTRACK : ST_TAIL;
+                cur = start;
             }
         }
     }
@@ -859,8 +921,9 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
             // rebuild atom captures for the committed solution path
             memcpy(exp->_matches + caplo, exp->_capsnaps + snapbase, ncap * sizeof(SQRexMatch));
             const char *rp = str;
-            for(SQInteger i = 0; i < cnt && !exp->_aborted; i++)
-                rp = sqstd_rex_atomsolution(exp, node->left, rp, SQREX_REP(i).k);
+            SQInteger end = exp->_greedyused;
+            for(SQInteger i = base; i < end && !exp->_aborted; i++)
+                rp = sqstd_rex_atomsolution(exp, node->left, rp, exp->_greedyreps[i].solution());
             if(exp->_aborted)
                 result = NULL;
         }
@@ -870,7 +933,6 @@ static const char *sqstd_rex_matchgreedy(SQRex *exp, SQRexNode *node, const char
         exp->_capsnapused = snapbase;
     }
     exp->_greedyused = base;
-#undef SQREX_REP
     return result;
 }
 
@@ -933,7 +995,10 @@ SQRex *sqstd_rex_compile(SQAllocContext alloc_ctx, const char *pattern,const cha
     exp->_p = pattern;
     exp->_nallocated = (SQInteger)strlen(pattern) * sizeof(char);
     if(exp->_nallocated < 4) exp->_nallocated = 4;
+    if(exp->_nallocated > SQREX_MAX_NODES) exp->_nallocated = SQREX_MAX_NODES;
     exp->_nodes = (SQRexNode *)sq_malloc(alloc_ctx, exp->_nallocated * sizeof(SQRexNode));
+    exp->_classes = NULL;
+    exp->_nclasses = 0;
     exp->_nsize = 0;
     exp->_depth = 0;
     exp->_matches = 0;
@@ -943,14 +1008,14 @@ SQRex *sqstd_rex_compile(SQAllocContext alloc_ctx, const char *pattern,const cha
     exp->_capsnaps = NULL;
     exp->_capsnapalloc = 0;
     exp->_capsnapused = 0;
-    exp->_skip = 0;
     exp->_steps = 0;
     exp->_aborted = SQFalse;
     exp->_nsubexpr = 0;
     exp->_first = sqstd_rex_newnode(exp,OP_EXPR);
     exp->_error = error;
-    exp->_jmpbuf = sq_malloc(alloc_ctx, sizeof(jmp_buf));
-    if(setjmp(*((jmp_buf*)exp->_jmpbuf)) == 0) {
+    jmp_buf env;
+    exp->_jmpbuf = &env;
+    if(setjmp(env) == 0) {
         SQInteger res = sqstd_rex_list(exp);
         exp->_nodes[exp->_first].left = res;
         if(*exp->_p!='\0')
@@ -972,6 +1037,9 @@ SQRex *sqstd_rex_compile(SQAllocContext alloc_ctx, const char *pattern,const cha
             printf("\n");
         }
 #endif
+        sqstd_rex_compileclasses(exp);
+        exp->_body = &exp->_nodes[res];
+        exp->_anchored = sqstd_rex_anchored(exp, res);
         exp->_matches = (SQRexMatch *) sq_malloc(alloc_ctx, exp->_nsubexpr * sizeof(SQRexMatch));
         memset(exp->_matches,0,exp->_nsubexpr * sizeof(SQRexMatch));
     }
@@ -979,14 +1047,15 @@ SQRex *sqstd_rex_compile(SQAllocContext alloc_ctx, const char *pattern,const cha
         sqstd_rex_free(exp);
         return NULL;
     }
+    exp->_jmpbuf = NULL;
     return exp;
 }
 
 void sqstd_rex_free(SQRex *exp)
 {
     if(exp) {
+        if(exp->_classes) sq_free(exp->_alloc_ctx, exp->_classes, exp->_nclasses * sizeof(SQRexByteSet));
         if(exp->_nodes) sq_free(exp->_alloc_ctx, exp->_nodes,exp->_nallocated * sizeof(SQRexNode));
-        if(exp->_jmpbuf) sq_free(exp->_alloc_ctx, exp->_jmpbuf,sizeof(jmp_buf));
         if(exp->_matches) sq_free(exp->_alloc_ctx, exp->_matches,exp->_nsubexpr * sizeof(SQRexMatch));
         if(exp->_greedyreps) sq_free(exp->_alloc_ctx, exp->_greedyreps,exp->_greedyalloc * sizeof(SQRexRep));
         if(exp->_capsnaps) sq_free(exp->_alloc_ctx, exp->_capsnaps,exp->_capsnapalloc * sizeof(SQRexMatch));
@@ -1000,7 +1069,6 @@ static void sqstd_rex_beginmatch(SQRex *exp, const char *bol, const char *eol)
     exp->_eol = eol;
     exp->_greedyused = 0;
     exp->_capsnapused = 0;
-    exp->_skip = 0;
     exp->_steps = sqstd_rex_stepbudget(eol - bol);
     exp->_aborted = SQFalse;
     memset(exp->_matches, 0, exp->_nsubexpr * sizeof(SQRexMatch));
@@ -1008,7 +1076,12 @@ static void sqstd_rex_beginmatch(SQRex *exp, const char *bol, const char *eol)
 
 SQBool sqstd_rex_match(SQRex* exp,const char* text)
 {
-    sqstd_rex_beginmatch(exp, text, text + strlen(text));
+    return sqstd_rex_matchrange(exp, text, text + strlen(text));
+}
+
+SQBool sqstd_rex_matchrange(SQRex *exp, const char *text, const char *end)
+{
+    sqstd_rex_beginmatch(exp, text, end);
     // end-of-input is a continuation frame, so alternation and quantifiers
     // backtrack when a shorter candidate does not cover the whole string
     SQRexCont endc;
@@ -1018,6 +1091,22 @@ SQBool sqstd_rex_match(SQRex* exp,const char* text)
     const char *res = sqstd_rex_matchchain(exp, exp->_first, text, &endc);
     sqstd_rex_shrinkreps(exp);
     return res != NULL ? SQTrue : SQFalse;
+}
+
+static const char *sqstd_rex_firstbalanced(const SQRexNode &node, const char *begin, const char *end)
+{
+    const char *first = NULL;
+    SQInteger closes = 0;
+    while(end > begin) {
+        --end;
+        if(*end == node.right)
+            closes++;
+        else if(*end == node.left && closes > 0) {
+            closes--;
+            first = end;
+        }
+    }
+    return first;
 }
 
 SQBool sqstd_rex_searchrange(SQRex* exp,const char* text_begin,const char* text_end,const char** out_begin, const char** out_end)
@@ -1030,12 +1119,32 @@ SQBool sqstd_rex_searchrange(SQRex* exp,const char* text_begin,const char* text_
     sqstd_rex_beginmatch(exp, text_begin, text_end);
     // like Python/PCRE, the empty position at the end of the range is a valid
     // match start, so anchors and possibly-empty patterns can match there
+    const SQRexNode &first = *exp->_body;
+    const int prefix = first.type == OP_MB ? (unsigned char)first.left : first.type;
+    const bool balanced = first.type == OP_MB && first.next == -1;
     const char *probe = text_begin;
     for(;;) {
+        if(prefix <= SQ_MAX_CHAR) {
+            probe = (const char *)memchr(probe, prefix, text_end - probe);
+            if(!probe)
+                break;
+        }
+        exp->_skipThrough = probe;
         cur = sqstd_rex_matchchain(exp, exp->_first, probe, NULL);
-        if(cur || exp->_aborted || probe == text_end)
+        if(cur || exp->_aborted || exp->_anchored || exp->_skipThrough == text_end)
             break;
-        probe++;
+        probe = exp->_skipThrough + 1;
+        if(balanced) {
+            // An unmatched opener can contain balanced pairs.
+            exp->_steps -= text_end - probe;
+            if(exp->_steps < 0) {
+                exp->_aborted = SQTrue;
+                break;
+            }
+            probe = sqstd_rex_firstbalanced(first, probe, text_end);
+            if(!probe)
+                break;
+        }
     }
     sqstd_rex_shrinkreps(exp);
     if(cur == NULL)

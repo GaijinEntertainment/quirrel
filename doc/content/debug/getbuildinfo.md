@@ -12,11 +12,8 @@ A table with these keys:
 
 ## Notes
 
-These values describe the native build, not the script talking to it, so they
-are the same for every VM this process creates. This engine always compiles with
-`_SQ64` and without `SQUSEDOUBLE` (see `include/sqconfig.h`), so `intsize` is 8
-and `floatsize` is 4 here; do not assume that elsewhere, since both are build
-choices upstream Quirrel leaves open.
+`intsize` reports the size of the native `SQInteger` type, always 8 bytes.
+`floatsize` is always 4 bytes.
 
 ## Example
 

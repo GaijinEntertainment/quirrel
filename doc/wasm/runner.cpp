@@ -15,7 +15,6 @@
 #include <squirrel.h>
 #include <sqstdaux.h>
 #include <sqstdsystem.h>
-#include <sqasync.h>
 #include <sqmodules.h>
 
 #include <emscripten.h>
@@ -82,21 +81,6 @@ struct SampleFileAccess : public ISqModulesFileAccess
 };
 
 
-static void drain_async(HSQUIRRELVM v)
-{
-    // Same cap as sq.cpp: a pair of tasks awaiting each other never goes idle.
-    const int maxIterations = 10000;
-    int iterations = 0;
-    while (sqasync::has_pending(v)) {
-        sqasync::pump(v);
-        if (++iterations >= maxIterations) {
-            error_func(v, "[sqasync] async drain hit max iterations (%d) -- deadlock?\n", maxIterations);
-            break;
-        }
-    }
-}
-
-
 static bool run(const char *source, int timeout_msec)
 {
     HSQUIRRELVM v = sq_open(1024);
@@ -125,9 +109,6 @@ static bool run(const char *source, int timeout_msec)
         modules.registerDateTimeLib();
         modules.registerDebugLib();
 
-        sqasync::bind(v);
-        modules.registerAsyncLib();
-
         // A browser has no command line, and the truth is the shortest one there
         // is: the sample's own name. __argv exists, so a script that reads it gets
         // an array rather than an error.
@@ -142,7 +123,6 @@ static bool run(const char *source, int timeout_msec)
             ok = false;
         }
 
-        drain_async(v);
     }
 
     sq_close(v);

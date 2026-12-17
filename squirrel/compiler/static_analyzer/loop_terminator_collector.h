@@ -5,9 +5,8 @@ namespace SQCompilation
 
 
 class LoopTerminatorCollector : public Visitor {
-  bool _firstLevel; // means not under some condition, if or switch
+  bool _firstLevel; // means not under some condition, if, switch or try body
   bool _inSwitch;
-  bool _inTry;
   int _codeBlockExprDepth;
 
   bool caughtByEnclosingCodeBlockExpr() const { return _codeBlockExprDepth > 0; }
@@ -20,6 +19,7 @@ class LoopTerminatorCollector : public Visitor {
 public:
 
   bool hasCondBreak;
+  bool hasOwnBreak;
   bool hasCondContinue;
   bool hasCondReturn;
   bool hasCondThrow;
@@ -32,9 +32,9 @@ public:
   LoopTerminatorCollector(bool firstLevel)
     : _firstLevel(firstLevel)
     , _inSwitch(false)
-    , _inTry(false)
     , _codeBlockExprDepth(0)
     , hasCondBreak(false)
+    , hasOwnBreak(false)
     , hasCondContinue(false)
     , hasCondReturn(false)
     , hasCondThrow(false)
@@ -54,7 +54,7 @@ public:
   }
 
   void visitThrowStatement(ThrowStatement *stmt) override {
-    if (_firstLevel && !_inTry) {
+    if (_firstLevel) {
       hasUnconditionalTerm = true;
       setTerminator(stmt);
     }
@@ -65,6 +65,8 @@ public:
   void visitBreakStatement(BreakStatement *stmt) override {
     if (caughtByEnclosingCodeBlockExpr())
       return;
+    if (!_inSwitch)
+      hasOwnBreak = true;
     if (_firstLevel) {
       hasUnconditionalTerm = true;
       setTerminator(stmt);
@@ -108,13 +110,20 @@ public:
     // skip
   }
 
+  static bool endsInThrow(Statement *body) {
+    LoopTerminatorCollector collector(true);
+    body->visit(&collector);
+    return collector.hasUnconditionalTerminator() && collector.terminator->op() == TO_THROW;
+  }
+
   void visitTryStatement(TryStatement *stmt) override {
-    bool old = _inTry;
-    _inTry = true;
+    bool old = _firstLevel;
+    _firstLevel = false;
     stmt->tryStatement()->visit(this);
-    _inTry = old;
-    for (auto &c : stmt->catches())
-      c.body->visit(this);
+    // The catch body runs on every path only when the try body always throws.
+    _firstLevel = old && endsInThrow(stmt->tryStatement());
+    stmt->catchStatement()->visit(this);
+    _firstLevel = old;
   }
 
   void visitSwitchStatement(SwitchStatement *stmt) override {

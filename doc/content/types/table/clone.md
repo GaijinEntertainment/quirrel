@@ -17,7 +17,7 @@ than copying it.
 
 `clone` is a keyword as well as a method name, so by default `t.clone()` and
 `t.$clone()` do not parse: the compiler reads `clone` after a dot as the
-keyword. Call it as `t["clone"]()`, or write `clone t` instead. The `clone`
+keyword. Write `clone t` instead. The `clone`
 operator on a table runs this same method. With
 [`#forbid-clone-operator`](page:language/directives#delete-and-clone) the
 word is an ordinary identifier and `t.$clone()` compiles.

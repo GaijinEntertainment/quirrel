@@ -45,6 +45,9 @@ These compile and run. Test a ported file; a build alone does not find them.
   Quirrel passes `(value, index)`. This agrees with `map` and `reduce`, and with
   `foreach`, where the index is optional. Code that filtered on the index still
   compiles and now reads the value.
+- **An index finds no type method.** In Squirrel `t["len"]` is `t.len`. In
+  Quirrel `t["len"]` and `t[name]()` find no type method, so they throw when
+  `t` has no such slot. Write `t.len()`, or `t.$len()` to skip the slots.
 - **A function or class at file scope is local.** It is no longer a slot in the root
   table, so nothing outside the file can find it by name. Return it from a module;
   see [modules](page:language/modules).
@@ -69,8 +72,8 @@ These compile and run. Test a ported file; a build alone does not find them.
 
 ## What is new
 
-- `let` for a binding that cannot be assigned again; it is the default choice.
-  `local` still works where a variable changes.
+- Prefer `const` for immutable compile-time values. Use `let` to bind a
+  runtime value once and `local` when you reassign the name.
 - [freeze](sym:freeze) for a table, array or instance that must not be edited, and
   `is_frozen` to ask.
 - The null-safe operators `?.`, `?[`, `?()` and `??`.
@@ -99,8 +102,7 @@ These compile and run. Test a ported file; a build alone does not find them.
 - Search for the names that other files read through the root table, and export
   them from a module.
 - Run `sq -sa` over the file and read the diagnostics.
-- Change `local` to `let` where nothing assigns the name again. The analyzer
-  points these out.
+- Check each `local` for reassignment and apply the binding rules above.
 
 {{example:coming-from/squirrel}}
 

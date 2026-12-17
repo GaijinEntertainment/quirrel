@@ -33,15 +33,10 @@ static SQInteger math_recursive_hash_impl(HSQUIRRELVM vm, HSQOBJECT &obj, SQUnsi
       out_hash = (SQUnsignedInteger(_integer(obj)) ^ prev_hash) * SQ_M_HASH_MULTIPLIER;
       break;
     case OT_FLOAT: {
-      #ifdef SQUSEDOUBLE
-        uint64_t fbits = 0;
-        memcpy(&fbits, &_float(obj), sizeof(SQFloat));
-        out_hash = (SQUnsignedInteger(fbits ^ (fbits >> 42u)) ^ prev_hash) * SQ_M_HASH_MULTIPLIER;
-      #else
-        uint32_t fbits = 0;
-        memcpy(&fbits, &_float(obj), sizeof(SQFloat));
-        out_hash = (SQUnsignedInteger(fbits ^ (fbits >> 21u)) ^ prev_hash) * SQ_M_HASH_MULTIPLIER;
-      #endif
+      uint32_t fbits;
+      const SQFloat fval = _float(obj);
+      memcpy(&fbits, &fval, sizeof(fbits));
+      out_hash = (SQUnsignedInteger(fbits ^ (fbits >> 21u)) ^ prev_hash) * SQ_M_HASH_MULTIPLIER;
       break;
     }
     case OT_STRING: {
@@ -101,7 +96,7 @@ SQInteger sq_math_hash(HSQUIRRELVM v)
   SQUnsignedInteger resultHash = 0;
   if (SQ_FAILED(math_recursive_hash_impl(v, obj, SQ_M_HASH_INIT, resultHash, 1)))
     return SQ_ERROR;
-  sq_pushinteger(v, SQInteger(resultHash) & (~SQUnsignedInteger(0) >> 1));
+  sq_pushinteger(v, SQInteger(resultHash) & MAX_SQ_INTEGER);
   return 1;
 }
 
@@ -119,6 +114,6 @@ SQInteger sq_math_deep_hash(HSQUIRRELVM v)
   SQUnsignedInteger resultHash = 0;
   if (SQ_FAILED(math_recursive_hash_impl(v, obj, SQ_M_HASH_INIT, resultHash, argDepth)))
     return SQ_ERROR;
-  sq_pushinteger(v, SQInteger(resultHash) & (~SQUnsignedInteger(0) >> 1));
+  sq_pushinteger(v, SQInteger(resultHash) & MAX_SQ_INTEGER);
   return 1;
 }

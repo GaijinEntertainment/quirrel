@@ -13,8 +13,7 @@ has nothing to copy piece by piece, unlike
 ## Notes
 
 Takes no arguments. `clone` is a keyword, so by default `wr.clone()` and
-`wr.$clone()` do not parse. Call it through a computed index,
-`wr["clone"]()`, or write `clone wr`. With `#forbid-clone-operator` the
+`wr.$clone()` do not parse. Write `clone wr` instead. With `#forbid-clone-operator` the
 word is an ordinary identifier and `wr.$clone()` compiles. See
 [`types.Integer.clone`](sym:types.Integer.clone).
 

@@ -39,10 +39,11 @@ numbers by value, strings lexicographically, and an instance through its
 Each call of a script `comparator` costs much more than a compare without
 one. For a descending order, [sort_reversed](sym:types.Array.sort_reversed)
 gives the result of `arr.sort(@(a, b) b <=> a)` with no comparator call,
-6 to 7 times faster for 32 elements or more. For an order by a value of
-each element, such as a field, [sortby](sym:types.Array.sortby) and
-[sortby_reversed](sym:types.Array.sortby_reversed) call a script function n
-times in place of about n log2(n) times.
+6 to 7 times faster for 32 elements or more. [sortby](sym:types.Array.sortby)
+and [sortby_reversed](sym:types.Array.sortby_reversed) read one sort key per
+element. A key function takes n calls instead of about n log2(n) comparator
+calls. A field name reads one slot per element and can call `_get`. Both
+forms can call `_cmp` to compare keys.
 
 `sort` is stable: elements that compare equal keep their relative order. It
 is a merge sort: the first merge that moves elements allocates a buffer of

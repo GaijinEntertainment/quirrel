@@ -67,6 +67,8 @@ bool Compile(SQVM *vm, const char *sourceText, size_t sourceTextSize, const HSQO
 
     Arena cgArena(_ss(vm)->_alloc_ctx, "Codegen");
     SQCompilationContext ctx(vm, &cgArena, sourcename, sourceText, sourceTextSize, nullptr, raiseerror);
+    if (r->linesRemapped())
+      ctx.markLinesRemapped();
     CodeGenVisitor codegen(&cgArena, bindings, vm, sourcename, ctx);
 
     return codegen.generate(r, out);
@@ -76,6 +78,8 @@ static bool TranslateASTToBytecodeImpl(SQVM *vm, RootBlock *ast, const HSQOBJECT
 {
     Arena cgArena(_ss(vm)->_alloc_ctx, "Codegen");
     SQCompilationContext ctx(vm, &cgArena, sourcename, sourceText, sourceTextSize, comments, raiseerror);
+    if (ast->linesRemapped())
+      ctx.markLinesRemapped();
     CodeGenVisitor codegen(&cgArena, bindings, vm, sourcename, ctx);
 
     return codegen.generate(ast, out);
@@ -92,9 +96,12 @@ void AnalyzeCode(SQVM *vm, SqASTData *astData, const HSQOBJECT *bindings, const 
     SQCompilationContext ctx(vm, &saArena, astData->sourceName, sourceText, sourceTextSize, astData->comments, true);
 
     RootBlock *ast = astData->root;
+    if (ast->linesRemapped())
+      ctx.markLinesRemapped();
     StaticAnalyzer sa(ctx);
 
     sa.runAnalysis(ast, bindings);
+    ctx.checkSuppressionComments();
 }
 
 bool AstGetImports(HSQUIRRELVM v, SQCompilation::SqASTData *astData, SQInteger *num, SQModuleImport **imports)

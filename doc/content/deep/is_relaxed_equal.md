@@ -2,9 +2,11 @@
 see_also: [deep.is_strict_equal, deep.copy, math.deep_hash]
 ---
 
-Compares `a` and `b` deeply, with the same steps, results and errors as the
-`isEqual` function of the Dagor script library (`%sqstd/underscore.nut`).
-`is_strict_equal` does the same steps, but compares numbers by type and bits.
+Compares `a` and `b` recursively. The Dagor script library
+(`%sqstd/underscore.nut`) exports this function as `isEqual`. Its script
+fallback, `isEqualScript`, treats an ordinary integer and a `math.Int64` as
+different types. `is_strict_equal` also distinguishes these types and compares
+numbers by type and bits.
 
 ## Parameters
 
@@ -30,11 +32,12 @@ the script stops when it is called from the top level.
 
 ## Notes
 
-For each pair of values:
+`is_relaxed_equal` checks each pair of values in this order:
 
 1. `a == b` gives `true`: the same object, the same string, or equal numbers,
    so `1` and `1.0` are equal.
-2. Different type names give `false`.
+2. An ordinary integer and a `math.Int64` compare by integer value in either order.
+   Other pairs with different type names give `false`.
 3. A compare function under the type name in `comparers` decides.
 4. Tables, arrays and classes are equal when `len()` gives the same value and
    each key of `a` is in `b` with an equal value.

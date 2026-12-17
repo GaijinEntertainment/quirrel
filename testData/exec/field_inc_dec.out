@@ -1,0 +1,24 @@
+instance int: 11
+instance float: -0.5
+in a method: 12 12 12
+string field: a1
+field of a class: error: trying to set 'class'
+table: 2 2 2 2 1
+in an expression: 3 3
+temporary receiver: 3 5 4 calls 3
+type method name: 2
+overloads: 5 add 1 sub 1
+_add that grows the table: 2
+_get and _set: 1 3
+native field: 5 6 0
+missing table key: error: the index 'b' (type='string') does not exist
+missing instance field: error: the index 'q' (type='string') does not exist
+frozen table: error: trying to modify immutable 'table'
+frozen instance: error: trying to modify immutable 'instance'
+frozen table, missing key: error: the index 'b' (type='string') does not exist
+frozen table, failing op: error: arith op + between 'null' and 'integer'
+null field: error: arith op + between 'null' and 'integer'
+method as a value: error: arith op + between 'function' and 'integer'
+string --: error: arith op - between 'string' and 'integer'
+missing slot named like a type method: error: arith op + between 'function' and 'integer'
+the same with #forbid-implicit-type-methods: error: the index 'len' (type='string') does not exist

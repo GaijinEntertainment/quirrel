@@ -1,0 +1,63 @@
+WARNING: w224 (empty-body) 'while' loop has an empty body.
+testData/static_analyzer/w224_block.nut:4:16
+
+function onlyEmptyStatements(x) {
+  while (x) { ; ; }
+                ^
+  while (x) {;}
+
+
+WARNING: w224 (empty-body) 'while' loop has an empty body.
+testData/static_analyzer/w224_block.nut:5:13
+
+  while (x) { ; ; }
+  while (x) {;}
+             ^
+  if (x) { ; ; }
+
+
+WARNING: w224 (empty-body) 'then' branch of 'if' has an empty body.
+testData/static_analyzer/w224_block.nut:6:13
+
+  while (x) {;}
+  if (x) { ; ; }
+             ^
+  if (x) {;}
+
+
+WARNING: w224 (empty-body) 'then' branch of 'if' has an empty body.
+testData/static_analyzer/w224_block.nut:7:10
+
+  if (x) { ; ; }
+  if (x) {;}
+          ^
+}
+
+
+WARNING: w224 (empty-body) 'while' loop has an empty body.
+testData/static_analyzer/w224_block.nut:27:16
+
+function nestedBlocks(x) {
+  while (x) { { ; } }
+                ^
+  while (x) { {} ; }
+
+
+WARNING: w224 (empty-body) 'while' loop has an empty body.
+testData/static_analyzer/w224_block.nut:28:17
+
+  while (x) { { ; } }
+  while (x) { {} ; }
+                 ^
+  if (x) { {} ; }
+
+
+WARNING: w224 (empty-body) 'then' branch of 'if' has an empty body.
+testData/static_analyzer/w224_block.nut:29:14
+
+  while (x) { {} ; }
+  if (x) { {} ; }
+              ^
+  if (x) { { print(x); } ; }
+
+

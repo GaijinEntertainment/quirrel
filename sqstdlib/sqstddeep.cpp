@@ -10,6 +10,7 @@
 #include <squirrel/sqfuncproto.h>
 #include <squirrel/sqclosure.h>
 #include <sqstddeep.h>
+#include "sqstdint64.h"
 
 // script isEqual overflows at this depth
 #define SQ_DEEP_EQUAL_MAX_DEPTH 10997
@@ -105,7 +106,14 @@ SQInteger plain_len(const SQObjectPtr &o) { return sq_isarray(o) ? _array(o)->Si
 bool same_value(bool strict, const SQObject &a, const SQObject &b)
 {
   if (!strict)
+  {
+    int64_t value;
+    if (sq_isinteger(a) && sq_isinstance(b))
+      return sqstd_getint64(b, value) && value == _integer(a);
+    if (sq_isinstance(a) && sq_isinteger(b))
+      return sqstd_getint64(a, value) && value == _integer(b);
     return SQVM::IsEqual(a, b);
+  }
   return sq_type(a) == sq_type(b) && (sq_isfloat(a) ? !memcmp(&_float(a), &_float(b), sizeof(SQFloat)) : _rawval(a) == _rawval(b));
 }
 
@@ -421,7 +429,7 @@ SQRESULT sqstd_register_deeplib(HSQUIRRELVM v)
   sq_pushstring(v, "_deepclone", -1);
   sq_pushstring(v, "map", -1);
   sq_new_closure_slot_from_decl_string(v, deep_clone, 3, "copy(value): any",
-    SQ_DOC("Copies tables and arrays deeply, as deep_clone() of underscore.nut does"));
+    SQ_DOC("Copies tables and arrays deeply, as deepCloneScript() of underscore.nut does"));
   sq_pushbool(v, SQTrue);
   sq_pushstring(v, "_deepclone", -1);
   sq_pushstring(v, "map", -1);
