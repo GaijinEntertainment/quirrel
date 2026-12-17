@@ -1,7 +1,8 @@
 # Quirrel cheat-sheet
 
-Quick rules for writing and reviewing Quirrel (.nut) code. Aimed at reviewers,
-agents and tooling; not a language manual. Full docs: the reference site next to
+Quick rules for writing Quirrel (.nut) code. Aimed at agents and tooling; not
+a language manual. A review reads `quirrel-review.md` next to this file: only
+what no diagnostic reports. Full docs: the reference site next to
 this file (start with `content/pages/language/`). Analyzer diagnostics list:
 `squirrel/compiler/compilationcontext.h` (DIAGNOSTICS macro). Facts below are
 verified against csq 1.0.37 behavior, not just docs.
@@ -21,21 +22,20 @@ verified against csq 1.0.37 behavior, not just docs.
 
 ## Bindings and declarations
 
-- `const` for compile-time scalar constants (folded into bytecode, no lookup;
-  also usable inline inside expressions). `global const` / `global enum` when
-  it must be visible across the module boundary. Prefer const for literals and immutable data.
-  Functions can be const if they do not reference any outer variables.
-- `let` = non-reassignable binding, `local` = reassignable. Default to `let`;
-  use `local` only when you actually reassign. `let t = {}` still allows
-  `t.x <- 1` (the binding is fixed, the object stays mutable; use `freeze()`
-  for immutable data).
+- Prefer `const` for immutable compile-time data, including tables and arrays.
+  Check the inputs too. A file-local `let` can block `const` even if its
+  initializer folds. Try `csq-dev --static-analysis <file.nut>` if unsure.
+- Use `let` for runtime or mutable data, `local` only for reassignment.
+  `let t = {}` allows `t.x <- 1`. `freeze(t)` gives a read-only reference.
+- Use `global const` or `global enum` when other modules need the name
+  in the shared `consttable` without an import.
+- A `const` function cannot capture outer variables.
 - `let name;` forward-declares a binding; a later statement of the *same* scope
   must define it exactly once. Reading it earlier is an error except from a
   nested closure, which sees null until the definition runs.
 - Declare functions as `function foo() {}`. This is a non-reassignable declaration.
 - Mark side-effect-free functions `function [pure] f()` / `@[pure](x) ...`:
-  enables const folding and use in constant context. An async function cannot
-  be pure. A call of an imported or const pure function with constant
+  enables const folding and use in constant context. A call of an imported or const pure function with constant
   arguments runs at compile time in any
   expression: a scalar result is folded, and an error fails the compile, also
   in a function that nothing calls or in code that a constant condition skips.
@@ -58,7 +58,7 @@ verified against csq 1.0.37 behavior, not just docs.
   `number` == `int|float` (prefer it for numerics).
 - Checks are enforced at RUNTIME (calls, returns, assignments, destructuring):
   a wrong annotation is a crash, a missing one costs nothing. Dagor `rel` and
-  `irel` builds skip these script checks (`SQ_RUNTIME_TYPE_CHECK=0`), native
+  `prof` builds skip these script checks (`SQ_RUNTIME_TYPE_CHECK=0`), native
   parameter checks stay: test in dev.
 - Annotate new code freely. When retrofitting a shared/library function,
   annotate a param only if a value outside that type would already fail in the
@@ -94,8 +94,9 @@ verified against csq 1.0.37 behavior, not just docs.
   pass instead of `.filter().map()`. Note `throw` is a statement, not an
   expression: `arr.map(function(v) { if (!v.enabled) throw null; return mk(v) })`
   == `arr.filter(@(v) v.enabled).map(mk)`.
-- `arr.append(a, b, c)`, not `arr.extend([a, b, c])` (w270) and not `push`
-  (removed). `array(n)`, not `[].resize(n)` (w319). `{ ...t }`, not
+- To add several values use `arr.append(a, b)`, not `arr.extend([a, b])` (h270),
+  to avoid extra allocations, and not `push` (removed).
+  `array(n)`, not `[].resize(n)` (w319). `{ ...t }`, not
   `t.__merge({})` (w318). `.indexof()`, not `.find()`.
 - `{ ...src, k = v }` and `[ ...src, v ]` spread into a literal: a table takes
   a table, a class or an instance, an array takes an array, `null` adds nothing,
@@ -114,8 +115,9 @@ verified against csq 1.0.37 behavior, not just docs.
 - Priority trap (w240): `a ?? b > c` parses as `a ?? (b > c)`; parenthesize.
 - `.` and `?.` fall back to the type methods, so a missing slot named like one
   reads as a function: `params?.filter` is `Table.filter`, not null (same for
-  `map`, `len`, `keys`, ...). Indexing does not: use `key in t` and `t[key]`
-  to read caller-supplied fields.
+  `map`, `len`, `keys`, ...). Indexing does not, in a call either
+  (`t["len"]()` throws): use `key in t` and `t[key]` to read caller-supplied
+  fields.
 - Default param values evaluate once, when the closure is created, so a
   mutable default (table or array) is one object shared by every call: never
   mutate it (w335).
@@ -127,8 +129,6 @@ verified against csq 1.0.37 behavior, not just docs.
 - Integer division truncates: `a / b` with two ints is int (w235 round-to-int).
 - No implicit bool coercion in arithmetic: `1 + true` throws; bitwise ops
   require ints (floats throw).
-- async: returning an async call without `await` settles with the Future, not
-  its value; `return await f()` (w336).
 - Numeric literal separators help review: `1_000_000`.
 
 ## Style enforced by the analyzer

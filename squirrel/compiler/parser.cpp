@@ -1,6 +1,5 @@
 #include "sqpcheader.h"
 #include "opcodes.h"
-#include "sqstring.h"
 #include "sqfuncproto.h"
 #include "parser.h"
 #include "compiler.h"
@@ -13,14 +12,6 @@ namespace SQCompilation {
 
 static bool isConstructorName(const char *name) {
     return strcmp(name, "constructor") == 0;
-}
-
-static bool isMetaMethodName(const char *name) {
-    if (!name || name[0] != '_') return false;
-#define MM_IMPL(mm, mname) if (strcmp(name, mname) == 0) return true;
-    METAMETHODS_LIST
-#undef MM_IMPL
-    return false;
 }
 
 static bool canStartImport(const char *name) {
@@ -106,6 +97,8 @@ bool SQParser::ProcessPosDirective()
     if (!sq_isdigit(*next))
         throwError("expected column number after #pos:<line>:");
     _lex._currentcolumn = scstrtol(next, NULL, 10);
+    _linesRemapped = true;
+    _ctx.markLinesRemapped();
     return true;
 }
 
@@ -277,6 +270,8 @@ RootBlock* SQParser::parse()
             if(_lex._prevtoken != '}' && _lex._prevtoken != ';') OptionalSemicolon();
         }
         rootBlock->setSpanEnd(_lex.currentPos());
+        if (_linesRemapped)
+            rootBlock->markLinesRemapped();
         return rootBlock;
     }
     catch (SQCompilation::CompilerError &) {
@@ -332,11 +327,7 @@ void SQParser::onDocString(const char *doc_string)
         throwError("table docstrings are not supported");
     if (_docObjectStack.back()->getDocString() != nullptr)
         throwError("multiple docstrings in a single block");
-    else {
-        SQString *docStringCopy = SQString::Create(_ss(_vm), doc_string);
-        if (docStringCopy)
-            _docObjectStack.back()->setDocString(docStringCopy->_val);
-    }
+    _docObjectStack.back()->setDocString(copyString(doc_string));
 }
 
 
@@ -400,15 +391,6 @@ Statement* SQParser::parseStatement(bool closeframe)
     case TK_FUNCTION: {
         SourceLoc funcStart = _lex.tokenStart();
         result = parseLocalFunctionExprStmt(false, funcStart);
-        break;
-    }
-    case TK_ASYNC: {
-        SourceLoc asyncStart = _lex.tokenStart();
-        Lex();
-        if (_token != TK_FUNCTION) {
-            throwError("expected function");
-        }
-        result = parseLocalFunctionExprStmt(false, asyncStart, /*isAsync=*/true);
         break;
     }
     case TK_CLASS: {
@@ -1160,25 +1142,6 @@ Expr* SQParser::Factor(SQInteger &pos)
         r = newNode<UnExpr>(TO_RESUME, opStart, PrefixedExpr());
         break;
     }
-    case TK_AWAIT: {
-        SourceLoc opStart = _lex.tokenStart();
-        Lex();
-        r = newNode<UnExpr>(TO_AWAIT, opStart, PrefixedExpr());
-        break;
-    }
-    case TK_ASYNC: {
-        SourceLoc asyncStart = _lex.tokenStart();
-        Lex();
-        if (_token != TK_FUNCTION && _token != '@') {
-            throwError("expected function or @");
-        }
-        bool isLambda = (_token == '@');
-        FunctionExpr *f = FunctionExp(isLambda);
-        f->setAsync(true);
-        f->setSpanStart(asyncStart);
-        r = f;
-        break;
-    }
     case TK_CLONE: {
         SourceLoc opStart = _lex.tokenStart();
         Lex();
@@ -1253,8 +1216,6 @@ void SQParser::ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger
     while(_token != terminator) {
         SourceSpan keySpan = _lex.tokenSpan();
         unsigned flags = 0;
-        bool isAsync = false;
-        SourceLoc asyncKeywordStart;
         //check if is an static
         if(otype == NEWOBJ_CLASS) {
             if(_token == TK_STATIC) {
@@ -1262,17 +1223,6 @@ void SQParser::ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger
                 Lex();
                 keySpan = _lex.tokenSpan();
             }
-        }
-        if (_token == TK_ASYNC) {
-            asyncKeywordStart = _lex.tokenStart();
-            Lex();
-            if (_token == TK_IDENTIFIER && isConstructorName(_lex._svalue)) {
-                throwError("'async constructor' is not allowed: a constructor must return the new instance, not a Future");
-            }
-            else if (_token != TK_FUNCTION) {
-                throwError("expected function");
-            }
-            isAsync = true;
         }
 
         switch (_token) {
@@ -1291,12 +1241,9 @@ void SQParser::ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger
             break;
         }
         case TK_FUNCTION: {
-            SourceLoc funcStart = isAsync ? asyncKeywordStart : _lex.tokenStart();
+            SourceLoc funcStart = _lex.tokenStart();
             Lex();
             FuncAttrFlagsType attr = ParseFunctionAttributes();
-            if (isAsync && _token == TK_IDENTIFIER && isMetaMethodName(_lex._svalue)) {
-                throwError("'async' is not allowed on metamethod");
-            }
             Id *funcName = (Id *)Expect(TK_IDENTIFIER);
             assert(funcName);
             LiteralExpr *key = newNode<LiteralExpr>(funcName->sourceSpan(), funcName->name()); //-V522
@@ -1304,8 +1251,6 @@ void SQParser::ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger
             FunctionExpr *f = CreateFunction(funcStart, funcName);
             f->setPure(attr & FATTR_PURE);
             f->setNodiscard(attr & FATTR_NODISCARD);
-            if (isAsync)
-                f->setAsync(true);
             decl->addMember(key, f, flags);
         }
         break;
@@ -1357,7 +1302,7 @@ void SQParser::ParseTableOrClass(TableExpr *decl, SQInteger separator, SQInteger
     Lex();
 }
 
-Decl *SQParser::parseLocalFunctionExprStmt(bool assignable, SourceLoc keywordStart, bool isAsync)
+Decl *SQParser::parseLocalFunctionExprStmt(bool assignable, SourceLoc keywordStart)
 {
     SourceLoc funcStart = _lex.tokenStart();
 
@@ -1370,7 +1315,6 @@ Decl *SQParser::parseLocalFunctionExprStmt(bool assignable, SourceLoc keywordSta
     FunctionExpr *f = CreateFunction(funcStart, varname, false);
     f->setPure(attr & FATTR_PURE);
     f->setNodiscard(attr & FATTR_NODISCARD);
-    f->setAsync(isAsync);
     VarDecl *d = newNode<VarDecl>(keywordStart, varname, f, assignable); //-V522
     return d;
 }
@@ -2006,42 +1950,16 @@ TryStatement* SQParser::parseTryCatchStatement()
     checkBraceIndentationStyle();
     Statement *t = parseStatement();
 
-    TryStatement *tryStmt = newNode<TryStatement>(start, arena(), t);
+    Expect(TK_CATCH);
 
-    bool sawCatchAll = false;
-    do {
-        Expect(TK_CATCH);
-        if (sawCatchAll)
-            throwError("a catch-all clause '(e)' must be the last catch");
+    Expect('(');
+    Id *exid = (Id *)Expect(TK_IDENTIFIER);
+    Expect(')');
 
-        Expect('(');
-        // catch (Type var) when a second identifier follows; catch (var) is the catch-all.
-        Id *first = (Id *)Expect(TK_IDENTIFIER);
-        Id *type = nullptr;
-        Id *exid = nullptr;
-        if (_token == TK_IDENTIFIER) {
-            type = first;
-            exid = (Id *)Expect(TK_IDENTIFIER);
-        }
-        else {
-            exid = first;
-            sawCatchAll = true;
-        }
-        Expect(')');
+    checkBraceIndentationStyle();
+    Statement *cth = parseStatement();
 
-        if (type) {
-            for (auto &c : tryStmt->catches())
-                if (c.type && strcmp(c.type->name(), type->name()) == 0)
-                    throwError("duplicate catch type '%s'", type->name());
-        }
-
-        checkBraceIndentationStyle();
-        Statement *body = parseStatement();
-        tryStmt->addCatch(type, exid, body);
-    } while (_token == TK_CATCH);
-
-    tryStmt->finalize(_prevTokEnd);
-    return tryStmt;
+    return newNode<TryStatement>(start, t, exid, cth);
 }
 
 

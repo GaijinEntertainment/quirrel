@@ -16,12 +16,11 @@ inherit from.
 
 `try { ... } catch (e) { ... }` binds `e` to the thrown value itself, with no
 wrapper and no conversion. `typeof e` after `throw 42` is `"integer"`. A
-`catch` clause may name a class before the bound name, `catch (AmmoError e)`.
-It then matches only a thrown value that is `instanceof` that class. Several
-typed clauses may follow one `try`. They are tried in order. One untyped
-clause is allowed at the end as the catch-all.
+`try` has one `catch` clause, and it catches every value. To handle only some
+errors, test the value in the `catch` block, for example with `instanceof`,
+and rethrow the others.
 
-{{example:language/errors-typedcatch}}
+{{example:language/errors-instanceof}}
 
 {{example:language/errors-throw}}
 
@@ -47,7 +46,7 @@ when the assertion holds.
 
 ## Uncaught errors
 
-An error that reaches the top of the script without a matching `catch`
+An error that reaches the top of the script without a `catch`
 unwinds every frame and passes the value to the host's error handler. The
 default handler of the standalone interpreter prints the thrown value, a
 call stack, and the locals of each frame, then stops the script. An

@@ -18,7 +18,6 @@ private:
 
     SQObjectPtr _result;
     SQObjectPtr _call_target; //< must null it in every node visit and assign the container in get operations
-    Expr *_callee = nullptr; //< a slot read finds a type method only as a callee, as _OP_PREPCALL does
     bool _ranCall = false;
 
 public:

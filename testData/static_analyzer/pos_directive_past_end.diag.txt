@@ -1,0 +1,2 @@
+WARNING: w228 (declared-never-used) variable 'z' was declared but never used.
+testData/static_analyzer/pos_directive_past_end.nut:11:6

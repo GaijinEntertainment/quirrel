@@ -28,7 +28,6 @@ SQSharedState::SQSharedState(SQAllocContext allocctx) :
     _notifyallexceptions = false;
     _foreignptr = NULL;
     _releasehook = NULL;
-    _asyncState = NULL;
     compilationOptions = 0;
 #if SQ_STORE_DOC_OBJECTS
     _docstrings = NULL;
@@ -115,6 +114,10 @@ static SQClass *CreateBuiltInTypeClass(SQSharedState *ss, const char *name, cons
     assert(cls->_lockedTypeId == 0);
     cls->_lockedTypeId = cls->newLockedTypeId();
 
+    cls->_members->ForEachSlot([ss](const SQObject &key, const SQObject &) {
+        _table(ss->_typeMethodNames)->NewSlot(key, SQObjectPtr());
+    });
+
     return cls;
 }
 
@@ -151,14 +154,6 @@ void SQSharedState::Init()
 
     _constructorstr = SQString::Create(this,"constructor");
 
-    // Intern the async-trace frame-table keys once (member name == key string).
-#define INIT_TKEY(k) _traceSchema.k = SQString::Create(this, #k)
-    INIT_TKEY(func); INIT_TKEY(source); INIT_TKEY(line); INIT_TKEY(awaited);
-    INIT_TKEY(kind); INIT_TKEY(locals); INIT_TKEY(localsMore);
-    INIT_TKEY(name); INIT_TKEY(type); INIT_TKEY(value); INIT_TKEY(count);
-    INIT_TKEY(gstate); INIT_TKEY(captured);
-#undef INIT_TKEY
-
 #define INIT_FKEY(k) _funcInfosSchema.k = SQString::Create(this, #k)
     INIT_FKEY(native); INIT_FKEY(pure); INIT_FKEY(nodiscard); INIT_FKEY(fastcall); INIT_FKEY(name);
     INIT_FKEY(freevars); INIT_FKEY(src); INIT_FKEY(line); INIT_FKEY(parameters); INIT_FKEY(defparams);
@@ -175,6 +170,7 @@ void SQSharedState::Init()
     _docstringids = SQTable::Create(this,0);
 #endif
 
+    _typeMethodNames = SQTable::Create(this, 128);
     _null_class     = CreateBuiltInTypeClass(this, "Null", _null_default_type_methods_funcz, OT_NULL);
     _integer_class  = CreateBuiltInTypeClass(this, "Integer", _integer_default_type_methods_funcz, OT_INTEGER);
     _float_class    = CreateBuiltInTypeClass(this, "Float", _float_default_type_methods_funcz, OT_FLOAT);
@@ -193,19 +189,8 @@ void SQSharedState::Init()
 
 SQSharedState::~SQSharedState()
 {
-    // Tear down the async runtime first, while the registry, root VM and refs table
-    // are still live: shutdown releases HSQOBJECTs (live task-futures, the bound
-    // Future class, etc.) and those releases route through the refs table.
-    if (_asyncState)
-        sqasync::shutdown(this);
     if(_releasehook) { _releasehook(_thread(_root_vm),_foreignptr,0); _releasehook = NULL; }
     _constructorstr.Null();
-#define NULL_TKEY(k) _traceSchema.k.Null()
-    NULL_TKEY(func); NULL_TKEY(source); NULL_TKEY(line); NULL_TKEY(awaited);
-    NULL_TKEY(kind); NULL_TKEY(locals); NULL_TKEY(localsMore);
-    NULL_TKEY(name); NULL_TKEY(type); NULL_TKEY(value); NULL_TKEY(count);
-    NULL_TKEY(gstate); NULL_TKEY(captured);
-#undef NULL_TKEY
 #define NULL_FKEY(k) _funcInfosSchema.k.Null()
     NULL_FKEY(native); NULL_FKEY(pure); NULL_FKEY(nodiscard); NULL_FKEY(fastcall); NULL_FKEY(name);
     NULL_FKEY(freevars); NULL_FKEY(src); NULL_FKEY(line); NULL_FKEY(parameters); NULL_FKEY(defparams);
@@ -228,6 +213,7 @@ SQSharedState::~SQSharedState()
     _thread(_root_vm)->Finalize();
     _root_vm.Null();
 
+    _typeMethodNames.Null();
     _null_class.Null();
     _integer_class.Null();
     _float_class.Null();
@@ -375,6 +361,18 @@ SQUnsignedInteger32 SQSharedState::GetDocStringRegistrySlotCount() const
 #endif
 }
 
+bool SQSharedState::IsTypeMethodName(const char *key) const
+{
+    SQObjectPtr tmp;
+    return _table(_typeMethodNames)->GetStr(key, strlen(key), tmp);
+}
+
+bool SQSharedState::IsTypeMethodName(const SQObjectPtr &name) const
+{
+    assert(sq_isstring(name) && _string(name)->_sharedstate == this);
+    return _table(_typeMethodNames)->_Get(name) != nullptr;
+}
+
 SQInteger SQSharedState::GetMetaMethodIdxByName(const SQObjectPtr &name)
 {
     if(sq_type(name) != OT_STRING)
@@ -388,7 +386,7 @@ SQInteger SQSharedState::GetMetaMethodIdxByName(const SQObjectPtr &name)
 
 #ifndef NO_GARBAGE_COLLECTOR
 
-void SQSharedState::MarkObject(SQObjectPtr &o,SQCollectable **chain)
+void SQSharedState::MarkObject(const SQObject &o,SQCollectable **chain)
 {
     switch(sq_type(o)){
     case OT_TABLE:_table(o)->Mark(chain);break;
@@ -420,6 +418,7 @@ void SQSharedState::RunMark(SQVM* SQ_UNUSED_ARG(vm),SQCollectable **tchain)
     MarkObject(_docstringids,tchain);
 #endif
 
+    MarkObject(_typeMethodNames,tchain);
     MarkObject(_null_class,tchain);
     MarkObject(_integer_class,tchain);
     MarkObject(_float_class,tchain);

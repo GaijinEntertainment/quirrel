@@ -6,15 +6,7 @@
 #include "sqobject.h"
 struct SQString;
 struct SQTable;
-struct SQGenerator;
 struct SQSharedState;
-
-namespace sqasync
-{
-struct AsyncState;
-SQRESULT wrap_generator(HSQUIRRELVM v, SQGenerator *gen, SQObjectPtr &out);
-void shutdown(SQSharedState *ss);
-}
 
 struct SQStringTable
 {
@@ -83,6 +75,8 @@ public:
     }
     char* GetScratchPad(SQInteger size);
     SQInteger GetMetaMethodIdxByName(const SQObjectPtr &name);
+    bool IsTypeMethodName(const char *key) const;
+    bool IsTypeMethodName(const SQObjectPtr &name) const;
     SQDocStringId AddDocString(const char *text);
     SQDocStringId AddNativeStrings(const char *docstring, const char *declstring);
     SQString *GetDocString(SQDocStringId id) const;
@@ -93,7 +87,7 @@ public:
     SQInteger CollectGarbage(SQVM *vm);
     void RunMark(SQVM *vm,SQCollectable **tchain);
     SQInteger ResurrectUnreachable(SQVM *vm);
-    static void MarkObject(SQObjectPtr &o,SQCollectable **chain);
+    static void MarkObject(const SQObject &o,SQCollectable **chain);
 #endif
     SQAllocContext _alloc_ctx;
     SQObjectPtrVec *_metamethodnames;
@@ -111,6 +105,7 @@ public:
     uint64_t _classTypeIdCounter;
 
     // Built-in type classes
+    SQObjectPtr _typeMethodNames;
     SQObjectPtr _null_class;
     SQObjectPtr _integer_class;
     SQObjectPtr _float_class;
@@ -125,11 +120,6 @@ public:
     SQObjectPtr _instance_class;
     SQObjectPtr _weakref_class;
     SQObjectPtr _userdata_class;
-
-    struct TraceSchema {
-        SQObjectPtr func, source, line, awaited, kind, locals, localsMore;
-        SQObjectPtr name, type, value, count, gstate, captured;
-    } _traceSchema;
 
     struct FuncInfosSchema {
         SQObjectPtr native, pure, nodiscard, fastcall, name, freevars, src, line, parameters, defparams;
@@ -164,9 +154,6 @@ public:
     SQUnsignedInteger defaultLangFeatures;
     SQUserPointer _foreignptr;
     SQRELEASEHOOK _releasehook;
-    // Owned by the shared state. ~SQSharedState calls sqasync::shutdown while
-    // the refs table and root VM are still live so the runtime can sq_release cleanly.
-    sqasync::AsyncState *_asyncState;
 
 #if SQ_STORE_DOC_OBJECTS
     sqvector<SQString *> *_docstrings;

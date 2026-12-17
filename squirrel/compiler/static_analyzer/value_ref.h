@@ -63,12 +63,16 @@ struct ValueRef {
     return info->isConstant();
   }
 
+  bool isReassignable() const {
+    return !isConstant() || info->kind == SK_PARAM;
+  }
+
   bool assigned;
 
   unsigned flagsPositive, flagsNegative;
 
   void kill(ValueRefState k = VRS_UNKNOWN, bool clearFlags = true) {
-    if (!isConstant()) {
+    if (isReassignable()) {
       state = k;
       expression = nullptr;
       externalValue = nullptr;

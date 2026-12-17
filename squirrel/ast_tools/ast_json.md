@@ -45,8 +45,8 @@ One line of JSON for the script, ended by a line feed.
   line of the directive itself.
 - Every other key is a field of that node. A field holds a scalar, a node, or
   an array of nodes. A few fields hold a plain object instead of a node: a
-  member of a table or class, a case of a switch, a catch clause, a constant of
-  an enum, a slot of an import.
+  member of a table or class, a case of a switch, a constant of an enum, a
+  slot of an import.
 
 **A field whose value is its default is left out**, and a reader treats a
 missing key as that default. The defaults are `false` for a flag, `null` for

@@ -12,8 +12,8 @@ The same closure `clone` was called on - `clone f == f` is always true.
 ## Notes
 
 `clone` is a keyword as well as a method name, so by default `f.clone()` and
-`f.$clone()` do not parse. Use the bracket form, `f["clone"]()`, or the
-operator form, `clone f`. Both reach this same method. With
+`f.$clone()` do not parse. Use the operator form, `clone f`, which reaches
+this same method. With
 `#forbid-clone-operator` the word is an ordinary identifier and `f.$clone()`
 compiles.
 

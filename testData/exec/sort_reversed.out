@@ -14,6 +14,7 @@ strings: ok c,b,a,a
 string keys: ok banana,pear,kiwi,fig
 bool keys: ok b,d,a,c
 nullable keys: ok c,a,e,b,d
+field key: ok b,a,c
 index param: ok 9,3,5
 array param: ok 3,5,9
 comparator ignored with two arguments: ok 3,2,1
@@ -26,7 +27,8 @@ non-numeric comparator result: error: numeric value expected as return value of 
 incomparable elements: ok comparison between '1' (type='integer') and 'a' (type='string'); same as the swapped comparator: true
 key throws, array unchanged: ok nine: 5,3,9,1
 incomparable keys, array unchanged: ok true: 5,3,9,1
-wrong param count: error: wrong number of parameters passed to '(sort_reversed.nut:135)' testData/exec/sort_reversed.nut:135 (4 passed, 5 required)
+wrong param count: error: wrong number of parameters passed to '(sort_reversed.nut:136)' testData/exec/sort_reversed.nut:136 (4 passed, 5 required)
+integer key: error: parameter 1 of 'sortby_reversed' has an invalid type 'integer' ; expected: 'string|function|function'
 immutable array: error: Cannot modify immutable object
 immutable array, key: error: Cannot modify immutable object
 comparator resizes the array: error: array resized during sort operation

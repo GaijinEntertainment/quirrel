@@ -65,11 +65,9 @@ Comments::~Comments() {
 }
 
 const Comments::LineCommentsList &Comments::lineComment(int line) const {
-  if (_commentsList.empty())
-    return emptyComments;
-
   line -= 1;
-  assert(0 <= line && line < _commentsList.size());
+  if (line < 0 || line >= int(_commentsList.size()))
+    return emptyComments;
   return _commentsList[line];
 }
 
@@ -89,6 +87,9 @@ void SQCompilationContext::buildLineMap() {
 }
 
 const char *SQCompilationContext::findLine(int lineNo) {
+  if (_linesRemapped)
+    return nullptr;
+
   if (_linemap.empty())
     buildLineMap();
 
@@ -188,6 +189,93 @@ bool SQCompilationContext::isDisabled(enum DiagnosticsId id, int line, int pos) 
   }
 
   return false;
+}
+
+static bool isDiagnosticName(const char *name, size_t len) {
+  for (const DiagnosticDescriptor &desc : diagnosticDescriptors) {
+    if (strlen(desc.textId) == len && strncmp(desc.textId, name, len) == 0)
+      return true;
+    char numId[16];
+    int numLen = snprintf(numId, sizeof(numId), "%c%d", severityPrefixes[desc.severity], desc.id);
+    if (numLen == int(len) && strncmp(numId, name, len) == 0)
+      return true;
+  }
+  return false;
+}
+
+static bool looksLikeSuppressionName(const char *name, size_t len) {
+  if (len < 2 || !sq_isalpha(name[0]))
+    return false;
+  size_t digitCount = 0;
+  for (size_t i = 0; i < len; ++i)
+    digitCount += sq_isdigit(name[i]) ? 1 : 0;
+  bool numericForm = (name[0] == 'w' || name[0] == 'h') && digitCount == len - 1;
+  if (numericForm)
+    return digitCount >= 3 && name[1] != '0';
+  return digitCount == 0 && memchr(name, '-', len) != nullptr;
+}
+
+static bool isFollowedByProse(const char *p) {
+  while (sq_isspace(*p))
+    ++p;
+  return *p == '.' || *p == ',' || sq_isalpha(*p);
+}
+
+static bool isCommentControlWord(const char *name, size_t len) {
+  static const char *const words[] = {"skip-require", "disable-warning"};
+  for (const char *word : words)
+    if (strlen(word) == len && strncmp(word, name, len) == 0)
+      return true;
+  return false;
+}
+
+void SQCompilationContext::checkSuppressionComment(const CommentData &comment, int32_t line) {
+  const char *text = comment.text;
+  const char *first = text;
+  while (sq_isspace(*first))
+    ++first;
+  if (*first != '-' && !strstr(text, "disable") && !strstr(text, "-file:"))
+    return;
+
+  for (const char *p = strchr(text, '-'); p; p = strchr(p, '-')) {
+    const char *tokenStart = p;
+    if (p != text && !sq_isspace(p[-1]) && p[-1] != ':' && p[-1] != ',') {
+      ++p;
+      continue;
+    }
+    const char *name = p + 1;
+    while (*name == '-')
+      ++name;
+    if (strncmp(name, "file:", 5) == 0)
+      name += 5;
+    p = name;
+    while (sq_isalnum(*p) || *p == '-' || *p == '_')
+      ++p;
+
+    size_t len = p - name;
+    while (len > 0 && name[len - 1] == '-')
+      --len;
+    if (!looksLikeSuppressionName(name, len) || isCommentControlWord(name, len) || isFollowedByProse(p))
+      continue;
+
+    if (!isDiagnosticName(name, len)) {
+      int32_t tokenLen = int32_t(name + len - tokenStart);
+      std::string token(tokenStart, tokenLen);
+      int32_t textColumn = int32_t(comment.begin) + (comment.isLineComment() ? 1 : 0);
+      int32_t column = textColumn + int32_t(tokenStart - text);
+      reportDiagnostic(DI_UNKNOWN_SUPPRESSION, line, column, tokenLen, token.c_str());
+    }
+  }
+}
+
+void SQCompilationContext::checkSuppressionComments() {
+  if (!_comments)
+    return;
+
+  const auto &lines = _comments->commentsList();
+  for (size_t i = 0; i < lines.size(); ++i)
+    for (const CommentData &comment : lines[i])
+      checkSuppressionComment(comment, int32_t(i + 1));
 }
 
 static void drawUnderliner(int32_t column, int32_t width, std::string &msg)

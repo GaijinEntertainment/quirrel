@@ -13,6 +13,8 @@ class CheckerVisitor;
 
 struct VarScope
 {
+  using SymbolTable = std::unordered_map<const char *, ValueRef *, StringHasher, StringEqualer>;
+
   VarScope(const FunctionExpr *o, VarScope *p = nullptr)
     : owner(o), parent(p), depth(p ? p->depth + 1 : 0), evalId(p ? p->evalId + 1 : 0)
   {}
@@ -29,7 +31,13 @@ struct VarScope
   const int32_t depth;
   const FunctionExpr *owner;
   VarScope *parent;
-  std::unordered_map<const char *, ValueRef *, StringHasher, StringEqualer> symbols;
+  SymbolTable symbols;
+  const SymbolTable *sharedSymbols = nullptr;
+  Arena *sharedArena = nullptr;
+
+  void shareReadOnlySymbols(const SymbolTable *shared, Arena *a);
+  const ValueRef *findSymbol(const char *name) const;
+  ValueRef *findSymbolForWrite(const char *name);
 
   void intersectScopes(const VarScope *other);
 

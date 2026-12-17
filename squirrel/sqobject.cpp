@@ -129,7 +129,7 @@ void SQWeakRef::Release() {
     sq_delete(_alloc_ctx, this, SQWeakRef);
 }
 
-bool SQGenerator::Yield(SQVM *v,SQInteger arg1,SQInteger target)
+bool SQGenerator::Yield(SQVM *v,SQInteger target)
 {
     if(_state==eSuspended) { v->Raise_Error("internal vm error, yielding suspended generator");  return false;}
     if(_state==eDead) { v->Raise_Error("internal vm error, yielding a dead generator"); return false; }
@@ -144,6 +144,11 @@ bool SQGenerator::Yield(SQVM *v,SQInteger arg1,SQInteger target)
     for(SQInteger n =1; n<target; n++) {
         _stack._vals[n] = v->_stack[v->_stackbase+n];
     }
+    if (v->_openouters) {
+        for (SQOuter *outer = v->_openouters; outer && outer->_idx > v->_stackbase; outer = outer->_next)
+            _stack[outer->_idx - v->_stackbase] = outer;
+        v->CloseOuters(&v->_stack[v->_stackbase]);
+    }
     for(SQInteger j =0; j < size; j++)
     {
         v->_stack[v->_stackbase+j].Null();
@@ -151,7 +156,6 @@ bool SQGenerator::Yield(SQVM *v,SQInteger arg1,SQInteger target)
 
     _ci = *v->ci;
     _ci._generator=NULL;
-    _yield_arg1 = arg1;
     for(SQInteger i=0;i<_ci._etraps;i++) {
         _etraps.push_back(v->_etraps.top());
         v->_etraps.pop_back();
@@ -192,14 +196,22 @@ bool SQGenerator::Resume(SQVM *v,SQObjectPtr &dest)
         et._stackbase += newbase;
         et._stacksize += newbase;
     }
-    SQObject _this = _stack._vals[0];
-    v->_stack[v->_stackbase] = sq_type(_this) == OT_WEAKREF ? _weakref(_this)->_obj : _this;
-
-    // Saved-stack copy. The async runner mutates `_stack[_yield_arg1]` directly
-    // for await-style send delivery; the value lands in the VM stack here.
-    for(SQInteger n = 1; n<size; n++) {
-        v->_stack[v->_stackbase+n] = _stack._vals[n];
-        _stack._vals[n].Null();
+    v->_stack[newbase] = _realval(_stack[0]);
+    for (SQInteger n = 1; n < size; ++n) {
+        SQObjectPtr &saved = _stack[n];
+        SQObjectPtr &slot = v->_stack[newbase + n];
+        if (sq_type(saved) == OT_OUTER) {
+            SQOuter *outer = _outer(saved);
+            slot = std::move(outer->_value);
+            outer->_idx = newbase + n;
+            outer->_valptr = &slot;
+            outer->_next = v->_openouters;
+            __ObjAddRef(outer);
+            v->_openouters = outer;
+            saved.Null();
+        }
+        else
+            slot = std::move(saved);
     }
 
     _state=eRunning;
@@ -207,30 +219,6 @@ bool SQGenerator::Resume(SQVM *v,SQObjectPtr &dest)
         v->CallDebugHook('c');
 
     return true;
-}
-
-bool SQGenerator::RunStep(SQVM *v,SQObjectPtr &out,ResumeMode mode,const SQObjectPtr &payload)
-{
-    SQVM::ExecutionType et = SQVM::ET_RESUME_GENERATOR;
-    if (mode == ResumeThrow) {
-        v->_lasterror = payload;
-        et = SQVM::ET_RESUME_GENERATOR_THROW;
-    }
-    else if (_yield_arg1 != MAX_FUNC_STACKSIZE) {
-        // Still MAX_FUNC_STACKSIZE on the first run: nothing to deliver yet.
-        _stack[_yield_arg1] = payload;
-    }
-
-    // sq_resume's calling convention: generator + result placeholder on the stack.
-    v->Push(SQObjectPtr(this));
-    v->PushNull();
-    bool execOk = v->_debughook
-        ? v->Execute<true>(v->GetUp(-2), 0, v->_top, v->GetUp(-1), SQFalse, et)
-        : v->Execute<false>(v->GetUp(-2), 0, v->_top, v->GetUp(-1), SQFalse, et);
-    if (execOk)
-        out = v->GetUp(-1);
-    v->Pop(2);
-    return execOk;
 }
 
 void SQArray::Extend(const SQArray *a){
@@ -246,10 +234,12 @@ bool SQArray::IsBinaryEqual(const SQArray *o)
         return true;
     if (_values.size() != o->_values.size())
         return false;
-    if (_values.size() == 0)
-        return true;
-
-    return memcmp(_values._vals, o->_values._vals, _values.size() * sizeof(SQObjectPtr)) == 0;
+    for (SQInteger i = 0; i < _values.size(); ++i) {
+        if (!_values[i].IsBinaryEqual(o->_values[i]))
+            return false;
+        VT_CODE(if (!varTrace[i].IsBinaryEqual(o->varTrace[i])) return false;)
+    }
+    return true;
 }
 
 void SQFunctionProto::FormatDerivedName(char *buf, size_t size, const char *sourcename, int line)
@@ -390,7 +380,6 @@ SQFunctionProto::SQFunctionProto(SQSharedState *ss)
     _bgenerator=false;
     _purefunction=false;
     _nodiscard=false;
-    _isAsync=false;
     _inside_hoisted_scope=false;
     _docstring_id=0;
     INIT_CHAIN();ADD_TO_CHAIN(&_ss(this)->_gc_chain,this);
@@ -413,14 +402,12 @@ void SQVM::Mark(SQCollectable **chain)
 {
     START_MARK()
         SQSharedState::MarkObject(_lasterror,chain);
-        SQSharedState::MarkObject(_pendingValueFaultTrace,chain);
         SQSharedState::MarkObject(_errorhandler,chain);
         SQSharedState::MarkObject(_debughook_closure,chain);
         SQSharedState::MarkObject(_roottable, chain);
         SQSharedState::MarkObject(temp_reg, chain);
         for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
         for(SQInteger k = 0; k < _callsstacksize; k++) SQSharedState::MarkObject(_callsstack[k]._closure, chain);
-        for(SQUnsignedInteger t = 0; t < _etraps.size(); t++) SQSharedState::MarkObject(_etraps._vals[t]._exclass, chain);
     END_MARK()
 }
 
@@ -436,7 +423,8 @@ void SQTable::Mark(SQCollectable **chain)
     START_MARK()
         SQInteger len = _numofnodes_minus_one;
         for(SQInteger i = 0; i <= len; i++){
-            SQSharedState::MarkObject(_nodes[i].key, chain);
+            if (!_nodes[i].key.IsFree())
+                SQSharedState::MarkObject(_nodes[i].key.Obj(), chain);
             SQSharedState::MarkObject(_nodes[i].val, chain);
         }
     END_MARK()
@@ -479,7 +467,6 @@ void SQGenerator::Mark(SQCollectable **chain)
     START_MARK()
         for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
         SQSharedState::MarkObject(_closure, chain);
-        for(SQUnsignedInteger t = 0; t < _etraps.size(); t++) SQSharedState::MarkObject(_etraps._vals[t]._exclass, chain);
     END_MARK()
 }
 

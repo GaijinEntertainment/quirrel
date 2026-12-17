@@ -1,0 +1,2 @@
+WARNING: w228 (declared-never-used) variable 'unused' was declared but never used.
+testData/static_analyzer/pos_directive_source_lines.nut:4:6

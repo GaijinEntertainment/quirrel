@@ -63,3 +63,26 @@ println("cycle-ok")
 // null is accepted
 deduplicate_object(null)
 println("null-ok")
+
+let host = freeze([{ x = 1 }])
+let copy = clone host[0]
+deduplicate_object([copy, host])
+assert(host[0] != copy)
+
+foreach (values in [[1, true], [0, 0x8000000000000000]]) {
+  let group = [{ [1] = values[0] }, { [1] = values[0] }, { [1] = values[1] }]
+  deduplicate_object(group)
+  assert(group[0] == group[1] && group[0] != group[2])
+}
+
+let mapped = [[1, 2, 3].map(@(v) v * 2), [2, 4, 6]]
+deduplicate_object(mapped)
+assert(mapped[0] == mapped[1])
+
+let keys = [{ x = 1 }.keys(), { x = 2 }.keys()]
+deduplicate_object(keys)
+assert(keys[0] == keys[1])
+
+let colliding = [{ [0] = 1, [-1] = 2 }, { [0] = 1, [-1] = 2 }]
+deduplicate_object(colliding)
+assert(colliding[0] == colliding[1])

@@ -47,7 +47,7 @@ public:
     {
         if((SQUnsignedInteger)nidx<(SQUnsignedInteger)_values.size()){
             _values[nidx]=val;
-            VT_TRACE(nidx, val, _ss(this)->_root_vm);
+            VT_TRACE(nidx, _ss(this)->_root_vm);
             return true;
         }
         else return false;
@@ -82,7 +82,7 @@ public:
     }
     void Reserve(SQInteger size) { _values.reserve(size); VT_RESERVE(size); }
     void ReserveAtLeast(SQInteger size) { if (size > (SQInteger)_values.capacity()) Reserve(size); }
-    void Append(const SQObject &o){_values.push_back(SQObjectPtr(o)); VT_PUSHBACK(o, _ss(this)->_root_vm); }
+    void Append(const SQObject &o){_values.push_back(SQObjectPtr(o)); VT_PUSHBACK(_ss(this)->_root_vm); }
     void Extend(const SQArray *a);
     SQObjectPtr &Top(){return _values.top();}
     void Pop(){_values.pop_back(); VT_POPBACK(); ShrinkIfNeeded(); }
@@ -90,7 +90,7 @@ public:
         if(idx < 0 || idx > (SQInteger)_values.size())
             return false;
         _values.insert(idx,SQObjectPtr(val));
-        VT_INSERT(idx, val, _ss(this)->_root_vm);
+        VT_INSERT(idx, _ss(this)->_root_vm);
         return true;
     }
     void ShrinkIfNeeded() {

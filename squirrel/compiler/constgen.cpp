@@ -184,8 +184,6 @@ void ConstGenVisitor::visitCallExpr(CallExpr *expr)
     }
 
     ConstGenVisitor funcEval(_vm, _fs, _ctx, _codegen);
-    funcEval._callee = _codegen.deparen(expr->callee());
-
     expr->callee()->visit(&funcEval);
     SQObjectPtr func = funcEval._result;
 
@@ -267,9 +265,8 @@ void ConstGenVisitor::visitGetSlotExpr(GetSlotExpr *expr)
     SQObjectPtr key(_result);
     _call_target = container; // after the key, whose visit clears it
 
-    const bool typeMethods = expr == _callee && !(_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS);
     SQObjectPtr value;
-    SQInteger status = _vm->GetImpl(container, key, value, GET_FLAG_DO_NOT_RAISE_ERROR | (typeMethods ? 0 : GET_FLAG_NO_TYPE_METHODS));
+    SQInteger status = _vm->GetImpl(container, key, value, GET_FLAG_DO_NOT_RAISE_ERROR | GET_FLAG_NO_TYPE_METHODS);
     if (status == SLOT_STATUS_OK) {
         _result = value;
         _result._flags = SQOBJ_FLAG_IMMUTABLE;

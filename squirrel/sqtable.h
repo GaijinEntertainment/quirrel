@@ -49,15 +49,58 @@ private:
     friend struct SQVM;
     friend struct SQDeduplicateShrinker;
     friend struct SQStreamSerializer;
+    struct _HashKey
+    {
+        static constexpr unsigned FLAGS_SHIFT = 18;
+        static constexpr uint32_t FLAGS_MASK = 0xffu << FLAGS_SHIFT;
+        static_assert(_RT_OUTER < (1u << FLAGS_SHIFT) && ((OT_FREE_TABLE_SLOT | SQOBJECT_NUMERIC | SQOBJECT_REF_COUNTED) & FLAGS_MASK) == 0);
+
+        uint32_t _typeAndFlags = OT_FREE_TABLE_SLOT;
+        uint32_t _link = UINT32_MAX;
+        SQObjectValue _unVal;
+
+        _HashKey() { _unVal.raw = 0; }
+        _HashKey(const _HashKey &) = delete;
+        _HashKey &operator=(const _HashKey &) = delete;
+        ~_HashKey() { __Release(_typeAndFlags, _unVal); }
+
+        SQObjectType Type() const { return SQObjectType(_typeAndFlags & ~FLAGS_MASK); }
+        bool IsString() const { return (_typeAndFlags & _RT_STRING) != 0; }
+        bool IsFree() const { return (_typeAndFlags & OT_FREE_TABLE_SLOT) != 0; }
+        SQObject Obj() const { return SQObject{Type(), SQObjectFlags(_typeAndFlags >> FLAGS_SHIFT), _unVal}; }
+        void Set(const SQObject &o)
+        {
+            assert((uint32_t(o._type) & FLAGS_MASK) == 0);
+            Set(uint32_t(o._type) | (uint32_t(o._flags) << FLAGS_SHIFT), o._unVal);
+        }
+        void Set(const _HashKey &key) { Set(key._typeAndFlags, key._unVal); }
+        void Set(uint32_t typeAndFlags, SQObjectValue value)
+        {
+            uint32_t oldType = _typeAndFlags;
+            SQObjectValue oldVal = _unVal;
+            _typeAndFlags = typeAndFlags;
+            _unVal = value;
+            __AddRef(_typeAndFlags, _unVal);
+            __Release(oldType, oldVal);
+        }
+        void SetFree()
+        {
+            SQObjectValue empty;
+            empty.raw = 0;
+            Set(OT_FREE_TABLE_SLOT, empty);
+        }
+        void AddFlags(SQObjectFlags flags) { _typeAndFlags |= uint32_t(flags) << FLAGS_SHIFT; }
+    };
     struct _HashNode
     {
-        _HashNode() { key._type = OT_FREE_TABLE_SLOT; next = NULL; }
         SQObjectPtr val;
-        SQObjectPtr key;
-        _HashNode *next;
+        _HashKey key;
         VT_DECL_SINGLE;
     };
-    _HashNode *_firstfree;
+#if SQ_VAR_TRACE_ENABLED != 1
+    static_assert(sizeof(_HashNode) == 2 * sizeof(SQObjectPtr), "a table slot is two objects, the chain link is in the key");
+#endif
+    _HashNode *_freeSearchTop;
     _HashNode *_nodes;
     uint32_t _numofnodes_minus_one;
     uint32_t _usednodes;
@@ -66,8 +109,16 @@ private:
     SQTable *CopyNodes();
     void AllocNodes(SQInteger nSize);
     void Rehash(bool force);
+    template <typename Key>
+    bool Insert(SQHash hash, const Key &key, const SQObjectPtr &val VT_DECL_ARG);
+    _HashNode *FindFreeNode();
+    void UpdateClassTypeId(const _HashNode *node);
     SQTable(SQSharedState *ss, SQInteger nInitialSize);
     void _ClearNodes();
+    inline _HashNode *_NextInChain(const _HashNode *n) const
+    {
+        return n->key._link == UINT32_MAX ? NULL : &_nodes[n->key._link];
+    }
 public:
     static SQTable* Create(SQSharedState *ss,SQInteger nInitialSize)
     {
@@ -85,7 +136,7 @@ public:
         REMOVE_FROM_CHAIN(&_sharedstate->_gc_chain, this);
         for (_HashNode *i = lNodes, *e = i + cnt; i != e; i++)
           i->~_HashNode();
-        SQ_FREE(_sharedstate->_alloc_ctx, lNodes, cnt  * sizeof(_HashNode));
+        SQ_FREE(_sharedstate->_alloc_ctx, lNodes, NodesMemSize());
     }
 #ifndef NO_GARBAGE_COLLECTOR
     void Mark(SQCollectable **chain);
@@ -95,20 +146,20 @@ public:
     {
         _HashNode *n = &_nodes[hash];
         do{
-            if(_rawval(n->key) == key && sq_type(n->key) == OT_STRING){
+            if(_rawval(n->key) == key && n->key.IsString()){
                 return n;
             }
-        }while((n = n->next));
+        }while((n = _NextInChain(n)));
         return NULL;
     }
-    inline _HashNode *_Get(const SQObjectPtr &key, SQHash hash) const
+    inline _HashNode *_Get(const SQObject &key, SQHash hash) const
     {
         _HashNode *n = &_nodes[hash];
         do{
-            if(_rawval(n->key) == _rawval(key) && sq_type(n->key) == sq_type(key)){
+            if(_rawval(n->key) == _rawval(key) && n->key.Type() == sq_type(key)){
                 return n;
             }
-        }while((n = n->next));
+        }while((n = _NextInChain(n)));
         return NULL;
     }
     //for compiler use
@@ -118,13 +169,13 @@ public:
         _HashNode *n = &_nodes[hash & _numofnodes_minus_one];
         _HashNode *res = NULL;
         do{
-            if (sq_type(n->key) == OT_STRING &&
+            if (n->key.IsString() &&
                (keylen == _string(n->key)->_len && strncmp(_stringval(n->key), key, keylen) == 0))
             {
                 res = n;
                 break;
             }
-        }while((n = n->next));
+        }while((n = _NextInChain(n)));
         if (res) {
             val = _realval(res->val);
             return true;
@@ -139,7 +190,7 @@ public:
         size_t nodeIdx = size_t(hint & TBL_CLASS_TYPE_MEMBER_MASK);
         if (nodeIdx > _numofnodes_minus_one)
             assert(!"Node index is out of range");
-        else if (!sq_isstring(_nodes[nodeIdx].key))
+        else if (!_nodes[nodeIdx].key.IsString())
             assert(!"Node key is not a string");
         else if (_string(_nodes[nodeIdx].key) != _string(key))
             assert(!"Literal key mismatch");
@@ -153,7 +204,7 @@ public:
     void Remove(const SQObjectPtr &key);
     bool Set(const SQObjectPtr &key, const SQObjectPtr &val);
     //returns true if a new slot has been created false if it was already present
-    bool NewSlot(const SQObjectPtr &key,const SQObjectPtr &val  VT_DECL_ARG_DEF);
+    bool NewSlot(const SQObject &key,const SQObjectPtr &val  VT_DECL_ARG_DEF);
     SQInteger Next(bool getweakrefs,const SQObjectPtr &refpos, SQObjectPtr &outkey, SQObjectPtr &outval);
     template <typename F>
     void ForEachSlot(F f) const
@@ -161,13 +212,18 @@ public:
         for (uint32_t i = 0; i <= _numofnodes_minus_one; i++)
         {
             const _HashNode &n = _nodes[i];
-            if (!(sq_type(n.key) & OT_FREE_TABLE_SLOT))
-                f(n.key, _realval(n.val));
+            if (!n.key.IsFree())
+                f(n.key.Obj(), _realval(n.val));
         }
     }
 
     SQInteger CountUsed(){ return _usednodes;}
-    SQInteger AllocatedNodes(){ return _numofnodes_minus_one + 1; }
+    static SQInteger MaxNodes() {
+        const unsigned limit = sizeof(size_t) == 4 ? UINT32_MAX / sizeof(_HashNode) : UINT32_MAX;
+        return SQInteger(1) << sq_log2(limit);
+    }
+    SQInteger AllocatedNodes() const { return SQInteger(_numofnodes_minus_one) + 1; }
+    size_t NodesMemSize() const { return AllocatedNodes() * sizeof(_HashNode); }
     bool IsBinaryEqual(SQTable *o);
     void Clear(SQBool rehash = SQTrue);
     void Release()

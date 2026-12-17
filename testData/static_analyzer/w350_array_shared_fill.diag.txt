@@ -1,0 +1,176 @@
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:13:18
+
+// Every element gets the same mutable object
+let t1 = array(5, {}) //warning:array-shared-fill
+                  ^-
+let t2 = array(5, []) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:14:18
+
+let t1 = array(5, {}) //warning:array-shared-fill
+let t2 = array(5, []) //warning:array-shared-fill
+                  ^-
+let t3 = array(5, { a = 1 }) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:15:18
+
+let t2 = array(5, []) //warning:array-shared-fill
+let t3 = array(5, { a = 1 }) //warning:array-shared-fill
+                  ^--------
+let t4 = array(5, Foo()) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:16:18
+
+let t3 = array(5, { a = 1 }) //warning:array-shared-fill
+let t4 = array(5, Foo()) //warning:array-shared-fill
+                  ^----
+let t5 = array(5, clone t1) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:17:18
+
+let t4 = array(5, Foo()) //warning:array-shared-fill
+let t5 = array(5, clone t1) //warning:array-shared-fill
+                  ^-------
+let t6 = array(5, { ...t3[0] }) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:18:18
+
+let t5 = array(5, clone t1) //warning:array-shared-fill
+let t6 = array(5, { ...t3[0] }) //warning:array-shared-fill
+                  ^-----------
+let t7 = array(5, blob()) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:19:18
+
+let t6 = array(5, { ...t3[0] }) //warning:array-shared-fill
+let t7 = array(5, blob()) //warning:array-shared-fill
+                  ^-----
+let t8 = array(5, iostream.blob()) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:20:18
+
+let t7 = array(5, blob()) //warning:array-shared-fill
+let t8 = array(5, iostream.blob()) //warning:array-shared-fill
+                  ^--------------
+function branches(cond, src) {
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:22:19
+
+function branches(cond, src) {
+  let a = array(5, (cond ? {} : null)) //warning:array-shared-fill
+                   ^-----------------
+  let b = array(5, src ?? []) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:23:19
+
+  let a = array(5, (cond ? {} : null)) //warning:array-shared-fill
+  let b = array(5, src ?? []) //warning:array-shared-fill
+                   ^--------
+  return [a, b]
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:28:18
+
+let shared = {}
+let t9 = array(5, shared) //warning:array-shared-fill
+                  ^-----
+let alias = shared
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:30:19
+
+let alias = shared
+let t10 = array(5, alias) //warning:array-shared-fill
+                   ^----
+
+
+WARNING: w319 (empty-array-resize) '[].resize(...)' is slower than 'array(...)'. Use 'array(...)' instead.
+testData/static_analyzer/w350_array_shared_fill.nut:32:9
+
+let r1 = [].resize(5, {}) //warning:empty-array-resize //warning:array-shared-fill
+         ^---------------
+let r2 = [1].resize(5, []) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:32:22
+
+let r1 = [].resize(5, {}) //warning:empty-array-resize //warning:array-shared-fill
+                      ^-
+let r2 = [1].resize(5, []) //warning:array-shared-fill
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:33:23
+
+let r1 = [].resize(5, {}) //warning:empty-array-resize //warning:array-shared-fill
+let r2 = [1].resize(5, []) //warning:array-shared-fill
+                       ^-
+let grown = [1]
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:35:16
+
+let grown = [1]
+grown.resize(5, {}) //warning:array-shared-fill
+                ^-
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:43:18
+
+function typedTable(obj: table) {
+  return array(5, obj) //warning:array-shared-fill
+                  ^--
+}
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:47:18
+
+function typedInstanceOrNull(obj: instance|null) {
+  return array(5, obj) //warning:array-shared-fill
+                  ^--
+}
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:52:18
+
+  let obj: array = mkFoo().x == 0 ? [] : [1]
+  return array(5, obj) //warning:array-shared-fill
+                  ^--
+}
+
+
+WARNING: w350 (array-shared-fill) All elements share this one mutable object.
+testData/static_analyzer/w350_array_shared_fill.nut:57:18
+
+  let obj: array = src
+  return array(5, obj) //warning:array-shared-fill
+                  ^--
+}
+
+

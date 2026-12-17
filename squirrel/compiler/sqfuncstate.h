@@ -68,7 +68,6 @@ struct SQFuncState
     SQInteger PushTarget(SQInteger n=-1);
     SQInteger PopTarget();
     SQInteger TopTarget();
-    SQInteger GetUpTarget(SQInteger n);
     void DiscardTarget();
     bool IsLocal(SQUnsignedInteger stkpos);
     SQObjectPtr CreateString(const char *s,SQInteger len = -1);
@@ -82,7 +81,6 @@ struct SQFuncState
     bool _bgenerator;
     bool _purefunction;
     bool _nodiscard;
-    bool _isAsync;
     SQIntVec _unresolvedbreaks;
     SQIntVec _unresolvedcontinues;
     SQIntVec _expr_block_results;

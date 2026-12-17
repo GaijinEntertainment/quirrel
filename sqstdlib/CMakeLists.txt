@@ -5,6 +5,7 @@ set(SQSTDLIB_SRC sqstdaux.cpp
                  sqstdio.cpp
                  sqstdhash.cpp
                  sqstdmath.cpp
+                 sqstdint64.cpp
                  sqstdrex.cpp
                  sqstdstream.cpp
                  sqstdstring.cpp

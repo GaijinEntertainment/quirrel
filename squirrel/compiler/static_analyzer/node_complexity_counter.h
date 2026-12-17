@@ -99,7 +99,7 @@ public:
   }
 
   void visitTryStatement(TryStatement *trystmt) {
-    complexity += 1 + 2 * (int)trystmt->catches().size(); // try + (ex + catch) per clause
+    complexity += 3; // try + ex + catch
     Visitor::visitTryStatement(trystmt);
   }
 

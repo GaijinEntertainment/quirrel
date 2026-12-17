@@ -162,7 +162,7 @@ tables.
 - big integers: an `integer` is 64 bits and it wraps
 - a large standard library: the modules are [math](sym:math),
   [string](sym:string), [io](sym:io), [iostream](sym:iostream),
-  [datetime](sym:datetime), [debug](sym:debug), `system` and [async](sym:async)
+  [datetime](sym:datetime), [debug](sym:debug) and `system`
 
 ## See also
 

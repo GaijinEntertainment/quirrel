@@ -4,7 +4,7 @@ let players = [
   { name = "cid", score = 20 },
   { name = "dan", score = 10 }
 ]
-players.sortby(@(p) p.score)
+players.sortby("score")
 println(", ".join(players.map(@(p) $"{p.name} {p.score}")))
 
 let words = ["pear", "fig", "banana", "kiwi"]

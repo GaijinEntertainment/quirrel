@@ -23,7 +23,6 @@
 #include <sqstdaux.h>
 #include <sqmodules.h>
 #include <sqstddebug.h>
-#include <sqasync.h>
 #include <compiler/sqtypeparser.h>
 
 #define scvprintf vfprintf
@@ -383,7 +382,7 @@ static bool check_syntax(HSQUIRRELVM v, const char *filename, bool static_analys
     if (static_analysis)
     {
       sq_checktrailingspaces(v, filename, source.c_str(), source.length());
-      hBindings._flags = SQOBJ_FLAG_IMMUTABLE;
+      sq_obj_setflags(hBindings, SQOBJ_FLAG_IMMUTABLE);
       sq_analyzeast(v, ast, &hBindings, source.c_str(), source.length());
     }
 
@@ -581,7 +580,7 @@ int getargs(HSQUIRRELVM v,int argc, char* argv[],SQInteger *retval)
             }
 
             if (retCode == _DONE && sq_isinteger(exports.GetObject())) {
-                *retval = exports.GetObject()._unVal.nInteger;
+                *retval = sq_obj_integer(exports.GetObject());
             }
 
             if (static_analysis && !parse_only) {
@@ -612,19 +611,6 @@ int getargs(HSQUIRRELVM v,int argc, char* argv[],SQInteger *retval)
     return _DONE;
 }
 
-static void pump_sqasync_until_idle(HSQUIRRELVM v)
-{
-    const int kMaxTickIterations = 10000;
-    int iterations = 0;
-    while (sqasync::has_pending(v)) {
-        sqasync::pump(v);
-        if (++iterations >= kMaxTickIterations) {
-            fprintf(stderr, "[sqasync] async drain hit max iterations (%d) -- deadlock?\n", kMaxTickIterations);
-            break;
-        }
-    }
-}
-
 int sq_interpreter_main(int argc, char* argv[])
 {
     // Preserve stdout/stderr ordering when redirected. MSVC ignores _IOLBF,
@@ -647,17 +633,14 @@ int sq_interpreter_main(int argc, char* argv[])
     module_mgr->registerDateTimeLib();
     module_mgr->registerDebugLib();
 
-    sqasync::bind(v);
-    module_mgr->registerAsyncLib();
-
     sqstd_register_command_line_args(v, argc, argv);
 
     extern void register_test_natives(SqModules *);
     register_test_natives(module_mgr);
+    extern void register_test_sqrat(SqModules *);
+    register_test_sqrat(module_mgr);
 
     getargs(v, argc, argv, &retval);
-
-    pump_sqasync_until_idle(v);
 
     if (errorStream != stderr)
     {

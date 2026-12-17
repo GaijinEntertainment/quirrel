@@ -1,0 +1,9 @@
+WARNING: w234 (div-by-zero) Integer division by zero.
+testData/static_analyzer/w234_param_reassign_merge.nut:36:9
+
+  }
+  return 10 / x
+         ^-----
+}
+
+

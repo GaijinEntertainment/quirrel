@@ -86,8 +86,6 @@ enum AppendArrayType {
     SQ_OPCODE(_OP_DMOVE) \
     SQ_OPCODE(_OP_JMP) \
     SQ_OPCODE(_OP_JCMP) \
-    SQ_OPCODE(_OP_JCMPI) \
-    SQ_OPCODE(_OP_JCMPF) \
     SQ_OPCODE(_OP_JCMPK) \
     SQ_OPCODE(_OP_JZ) \
     SQ_OPCODE(_OP_SETOUTER) \
@@ -96,11 +94,8 @@ enum AppendArrayType {
     SQ_OPCODE(_OP_APPENDARRAY) \
     SQ_OPCODE(_OP_SPREAD) \
     SQ_OPCODE(_OP_COMPARITH) \
-    SQ_OPCODE(_OP_COMPARITH_K) \
     SQ_OPCODE(_OP_INC) \
-    SQ_OPCODE(_OP_INCL) \
     SQ_OPCODE(_OP_PINC) \
-    SQ_OPCODE(_OP_PINCL) \
     SQ_OPCODE(_OP_CMP) \
     SQ_OPCODE(_OP_EXISTS) \
     SQ_OPCODE(_OP_INSTANCEOF) \
@@ -166,8 +161,6 @@ struct SQInstruction
     unsigned char _arg0;
     unsigned char _arg2;
     unsigned char _arg3;
-    int _sarg0() const {return (signed char)_arg0;}
-    int _sarg2() const {return (signed char)_arg2;}
     int _sarg3() const {return (signed char)_arg3;}
 };
 

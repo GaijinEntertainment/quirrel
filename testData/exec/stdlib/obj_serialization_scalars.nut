@@ -1,7 +1,3 @@
-// Coverage: scalar encoding/decoding branches in sqstdserialization.cpp -
-// integers of every size class (1/2/4/8 byte, signed), float stored as 4-byte
-// vs 8-byte, bool, null, and short vs long strings (length-prefix branches).
-
 let { blob } = require("iostream")
 
 function roundtrip(obj) {
@@ -22,7 +18,18 @@ foreach (i in ints)
   assert(roundtrip(i) == i, $"int {i} mismatch -> {roundtrip(i)}")
 println($"ints ok: {ints.len()}")
 
-// floats: 3.5 round-trips exactly through 4-byte; 0.1 / pi need 8-byte
+let encoded = blob()
+encoded.writeobject(3.5)
+assert(encoded.len() == 7 && encoded[1] == 0x36)
+
+let legacy = blob()
+legacy.writen(0xEA, 'b')
+legacy.writen(0x37, 'b')
+legacy.writen(3.5, 'd')
+legacy.writen(0xFA, 'b')
+legacy.seek(0)
+assert(legacy.readobject({}) == 3.5)
+
 foreach (f in [0.0, 3.5, -2.25, 0.1, 3.141592653589793, 1.0e30])
   assert(roundtrip(f) == f, $"float {f} mismatch")
 println("floats ok")

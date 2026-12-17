@@ -12,8 +12,8 @@ whatever state `g` is in.
 ## Notes
 
 `clone` is a keyword as well as a method name, so by default `g.clone()` and
-`g.$clone()` do not parse. Use the bracket form, `g["clone"]()`, or the
-operator form, `clone g`. Both reach this same method. With
+`g.$clone()` do not parse. Use the operator form, `clone g`, which reaches
+this same method. With
 `#forbid-clone-operator` the word is an ordinary identifier and `g.$clone()`
 compiles.
 

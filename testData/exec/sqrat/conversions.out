@@ -1,0 +1,13 @@
+int: 5
+float to int: 3
+float: 1.5
+bool: false
+bool from int: true
+strings: abcd
+strings made at run time: 3xy4
+not a string: THROW Wrong argument type, expected 'string', got 'integer'
+a result that points into an argument: 3yz
+enum: 3
+wrong type: THROW Wrong argument type, expected 'integer', got 'string'
+wrong count: THROW wrong number of parameters passed to native closure 'add_ints' (2 passed, 3 required)
+callback: 12

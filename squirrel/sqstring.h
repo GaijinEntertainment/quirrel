@@ -2,38 +2,7 @@
 #ifndef _SQSTRING_H_
 #define _SQSTRING_H_
 
-inline SQHash _hashstr_lua5(const char *s, size_t l)
-{
-        SQHash h = (SQHash)l;  /* seed */
-        size_t step = (l>>5)+1;  /* if string is too long, don't hash all its chars */
-        for (; l>=step; l-=step)
-            h ^= ((h<<5)+(h>>2)+(char)(s[l-1]));
-        return h;
-}
-//djb2
-inline SQHash _hashstr_djb2(const char *s, size_t l)
-{
-  SQHash hash = SQHash(5381+l);
-  size_t step = (l>>5)+1;  /* if string is too long, don't hash all its chars */
-
-  for (; l>=step; l-=step)
-    hash = hash * 33 + s[l-1];
-
-  return hash;
-}
-
-//fnv1
-inline uint32_t _hashstr_fnv1a(const char *s, size_t l)
-{
-  uint32_t result = 2166136261U;
-  size_t step = (l>>5)+1;  /* if string is too long, don't hash all its chars */
-
-  for (; l>=step; l-=step)
-    result = (result ^ s[l-1])* 16777619;
-  return result;
-}
-
-inline uint64_t _hashstr_fnv1a_64(const char *s, size_t l)
+inline SQHash _hashstr(const char *s, size_t l)
 {
   uint64_t result = 14695981039346656037LU;
   size_t step = (l>>5)+1;  /* if string is too long, don't hash all its chars */
@@ -42,13 +11,26 @@ inline uint64_t _hashstr_fnv1a_64(const char *s, size_t l)
     result = (result ^ s[l-1]) * 1099511628211LU;
   return result;
 }
-//inline SQHash _hashstr (const char *s, size_t l){return _hashstr_lua5(s, l);}//worst
-//inline SQHash _hashstr (const char *s, size_t l){return _hashstr_djb2(s, l);}//good
-#ifdef _SQ64//assume we run on 64 bit platform
-inline SQHash _hashstr (const char *s, size_t l){return _hashstr_fnv1a_64(s, l);}
-#else
-inline SQHash _hashstr (const char *s, size_t l){return _hashstr_fnv1a(s, l);}
-#endif
+
+class SQIntegerString
+{
+    char digits[sizeof("-9223372036854775808") - 1];
+    size_t start = sizeof(digits);
+
+public:
+    explicit SQIntegerString(SQInteger i) {
+        SQUnsignedInteger u = i < 0 ? SQUnsignedInteger(0) - SQUnsignedInteger(i) : SQUnsignedInteger(i);
+        do {
+            digits[--start] = char('0' + u % 10);
+            u /= 10;
+        } while (u);
+        if (i < 0)
+            digits[--start] = '-';
+    }
+
+    const char *data() const { return digits + start; }
+    size_t size() const { return sizeof(digits) - start; }
+};
 
 struct SQString : public SQRefCounted
 {

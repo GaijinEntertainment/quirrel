@@ -1,0 +1,13 @@
+int statements: 5
+int values: 5 7 7 5 5
+float: 1.5 1.5 1.5
+string: s11 s11
+overloads: Num(-89) Num(11)
+for loops: 45 5 2
+parenthesized: 4
+captured: 11 10
+captured prefix: 11 11
+null ++: error: arith op + between 'null' and 'integer'
+null --: error: arith op - between 'null' and 'integer'
+table ++: error: arith op + between 'table' and 'integer'
+captured null --: error: arith op - between 'null' and 'integer'

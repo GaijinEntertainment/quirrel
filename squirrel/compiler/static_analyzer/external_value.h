@@ -17,14 +17,18 @@ namespace SQCompilation
 // host-provided bindings, or modules resolved by the analyzer calling require_optional().
 // Holds the value (refcounted) and where the analyzer learned about it.
 struct ExternalValue {
+  static constexpr int NO_LINE = -1;
+
   SQObjectPtr value;
-  int line = -1;
+  int line = NO_LINE;
   int column = -1;
   int width = 0;
 
   ExternalValue() = default;
   ExternalValue(const SQObject &v, int l, int c, int w)
     : value(v), line(l), column(c), width(w) {}
+
+  bool hasLocation() const { return line != NO_LINE; }
 };
 
 

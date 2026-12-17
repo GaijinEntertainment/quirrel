@@ -1,4 +1,3 @@
-//-file:potentially-nullable-index
 //-file:undefined-global
 //-file:declared-never-used
 
@@ -54,7 +53,7 @@ function test_multiple_external_calls(a) {
 // Should warn - loop scope is still within the function
 function test_loop_scope(a, arr) {
     local index = x < y
-    foreach (_k, v in arr) { //-potentially-nullable
+    foreach (_k, v in arr) {
         if (v)
             print(a[index])
     }

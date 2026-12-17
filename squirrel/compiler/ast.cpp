@@ -67,7 +67,6 @@ void Node::visitChildren(Visitor *visitor) {
     case TO_NEG:
     case TO_TYPEOF:
     case TO_RESUME:
-    case TO_AWAIT:
     case TO_CLONE:
     case TO_PAREN:
     case TO_DELETE:
@@ -177,7 +176,6 @@ void Node::transformChildren(Transformer *transformer) {
   case TO_NEG:
   case TO_TYPEOF:
   case TO_RESUME:
-  case TO_AWAIT:
   case TO_CLONE:
   case TO_PAREN:
   case TO_DELETE:
@@ -561,20 +559,14 @@ void SwitchStatement::transformChildren(Transformer *transformer) {
 
 void TryStatement::visitChildren(Visitor *visitor) {
     _tryStmt->visit(visitor);
-    for (auto &c : _catches) {
-        if (c.type) visitor->visitId(c.type);
-        visitor->visitId(c.exception);
-        c.body->visit(visitor);
-    }
+    visitor->visitId(_exception);
+    _catchStmt->visit(visitor);
 }
 
 void TryStatement::transformChildren(Transformer *transformer) {
   _tryStmt = _tryStmt->transform(transformer)->asStatement();
-  for (auto &c : _catches) {
-    if (c.type) c.type = c.type->transform(transformer)->asId();
-    c.exception = c.exception->transform(transformer)->asId();
-    c.body = c.body->transform(transformer)->asStatement();
-  }
+  _exception = _exception->transform(transformer)->asId();
+  _catchStmt = _catchStmt->transform(transformer)->asStatement();
 }
 
 void TerminateStatement::visitChildren(Visitor *visitor) {

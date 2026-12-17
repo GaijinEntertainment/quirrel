@@ -1,4 +1,4 @@
-WARNING: w289 (param-pos) The function parameter 'x' seems to be in the wrong position.
+WARNING: w289 (param-pos) The function parameter '_x' seems to be in the wrong position.
 testData/static_analyzer/w289_ctor.nut:8:17
 
 let y = 2
@@ -7,7 +7,7 @@ let _s = Spot(y, x)
 return Point(y, x)
 
 
-WARNING: w289 (param-pos) The function parameter 'y' seems to be in the wrong position.
+WARNING: w289 (param-pos) The function parameter '_y' seems to be in the wrong position.
 testData/static_analyzer/w289_ctor.nut:8:14
 
 let y = 2
@@ -16,7 +16,7 @@ let _s = Spot(y, x)
 return Point(y, x)
 
 
-WARNING: w289 (param-pos) The function parameter 'x' seems to be in the wrong position.
+WARNING: w289 (param-pos) The function parameter '_x' seems to be in the wrong position.
 testData/static_analyzer/w289_ctor.nut:9:16
 
 let _s = Spot(y, x)
@@ -24,7 +24,7 @@ return Point(y, x)
                 ^
 
 
-WARNING: w289 (param-pos) The function parameter 'y' seems to be in the wrong position.
+WARNING: w289 (param-pos) The function parameter '_y' seems to be in the wrong position.
 testData/static_analyzer/w289_ctor.nut:9:13
 
 let _s = Spot(y, x)

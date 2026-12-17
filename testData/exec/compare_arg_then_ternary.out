@@ -1,0 +1,17 @@
+true 1 2: true 1 | false y | -1 1 | true 1 | false 2
+true 2 1: false 1 | true y | 1 1 | false 1 | true 2
+true 2 2: false 1 | true y | 0 1 | true 1 | false 2
+false 1 2: true 2 | false n | -1 2 | true 2 | false 1
+false 2 1: false 2 | true n | 1 2 | false 2 | true 1
+false 2 2: false 2 | true n | 0 2 | true 2 | false 1
+null 1 2: true 2 | false n | -1 2 | true 2 | false 1
+null 2 1: false 2 | true n | 1 2 | false 2 | true 1
+null 2 2: false 2 | true n | 0 2 | true 2 | false 1
+0 1 2: true 2 | false n | -1 2 | true 2 | false 1
+0 2 1: false 2 | true n | 1 2 | false 2 | true 1
+0 2 2: false 2 | true n | 0 2 | true 2 | false 1
+1 1 2: true 1 | false y | -1 1 | true 1 | false 2
+1 2 1: false 1 | true y | 1 1 | false 1 | true 2
+1 2 2: false 1 | true y | 0 1 | true 1 | false 2
+grouped 1 2: true 1
+grouped 2 1: false 2

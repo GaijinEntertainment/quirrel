@@ -274,11 +274,31 @@ SQRESULT sqstd_formatcallstackstring(HSQUIRRELVM v)
 
 SQRESULT sqstd_formaterrortracestring(HSQUIRRELVM v, HSQOBJECT trace)
 {
+    if (!sq_isarray(trace))
+        return SQ_ERROR;
+
     static const char hdr[] = "\nERROR TRACE\n";
     sqvector<char> buf(_ss(v)->_alloc_ctx);
     buf.resize(sizeof(hdr) - 1);
     memcpy(buf._vals, hdr, sizeof(hdr) - 1);
-    if (!sq_append_error_trace(v, trace, buf))
+    SQArray *frames = _array(trace);
+    for (SQInteger i = 0; i < frames->Size(); ++i) {
+        SQObjectPtr frame;
+        if (!frames->Get(i, frame) || !sq_istable(frame))
+            continue;
+        SQTable *table = _table(frame);
+        SQObjectPtr func, source, line;
+        table->GetStr("func", 4, func);
+        table->GetStr("source", 6, source);
+        table->GetStr("line", 4, line);
+        char text[320];
+        snprintf(text, sizeof(text), "    at %s (%s:%d)\n",
+            sq_isstring(func) ? _stringval(func) : "?", sq_isstring(source) ? _stringval(source) : "?",
+            sq_isinteger(line) ? (int)_integer(line) : 0);
+        for (const char *c = text; *c; ++c)
+            buf.push_back(*c);
+    }
+    if (buf.size() == sizeof(hdr) - 1)
         return SQ_ERROR;
     buf.push_back('\0');
     sq_pushstring(v, buf._vals, -1);

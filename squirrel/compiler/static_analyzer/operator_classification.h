@@ -20,7 +20,8 @@ inline bool isSuspiciousTernaryConditionOp(TreeOp op) {
 inline bool isSuspiciousSameOperandsBinaryOp(TreeOp op) {
   return op == TO_EQ || op == TO_LE || op == TO_LT || op == TO_GE || op == TO_GT || op == TO_NE ||
     op == TO_ANDAND || op == TO_OROR || op == TO_SUB || op == TO_3CMP || op == TO_DIV || op == TO_MOD ||
-    op == TO_OR || op == TO_AND || op == TO_XOR || op == TO_SHL || op == TO_SHR || op == TO_USHR;
+    op == TO_OR || op == TO_AND || op == TO_XOR || op == TO_SHL || op == TO_SHR || op == TO_USHR ||
+    op == TO_MINUSEQ || op == TO_DIVEQ || op == TO_MODEQ;
 }
 
 inline bool isBlockTerminatorStatement(TreeOp op) {
@@ -28,7 +29,7 @@ inline bool isBlockTerminatorStatement(TreeOp op) {
 }
 
 inline bool isBooleanBinaryResultOperator(TreeOp op) {
-  return op == TO_NE || op == TO_EQ || (TO_GE <= op && op <= TO_IN);
+  return op == TO_NE || op == TO_EQ || (TO_GE <= op && op <= TO_INSTANCEOF);
 }
 
 inline bool isBooleanResultOperator(TreeOp op) {

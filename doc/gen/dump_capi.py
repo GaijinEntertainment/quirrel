@@ -32,7 +32,6 @@ HEADERS = [
     ("sqstdmath.h", "stdmath"),
     ("sqstdstring.h", "stdstring"),
     ("sqstdsystem.h", "stdsystem"),
-    ("sqasync.h", "async"),
     ("sqext.h", "ext"),
 ]
 
@@ -108,7 +107,7 @@ def read_header(name, default_group):
         raw = lines[i].strip()
         line = lines[i].split("//")[0].rstrip()
         # A run of // lines directly above a declaration is that declaration's
-        # documentation. Some headers, sqasync.h in particular, carry the only
+        # documentation. Some headers carry the only
         # description a function has, so taking it here saves copying it by hand.
         # The run has to start on its own, after a blank line: a comment written
         # straight under a declaration is a note about that one, not about the next.

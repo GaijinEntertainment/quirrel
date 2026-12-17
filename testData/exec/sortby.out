@@ -15,15 +15,39 @@ no calls for one element: ok 0
 key throws, array unchanged: ok nine: 5,3,9,1
 incomparable keys, array unchanged: ok true: 5,3,9,1
 key resizes the array: error: array resized during sort operation
+key shrinks the array: error: array resized during sort operation
 keys with _cmp: ok 9,5,3,1
 native key function: ok 3.5,1,2,a,b
-wrong param count: error: wrong number of parameters passed to '(sortby.nut:92)' testData/exec/sortby.nut:92 (4 passed, 5 required)
+wrong param count: error: wrong number of parameters passed to '(sortby.nut:98)' testData/exec/sortby.nut:98 (4 passed, 5 required)
 immutable array: error: Cannot modify immutable object
 key _cmp resizes the array: error: array resized during sort operation
+key _cmp shrinks the array: error: array resized during sort operation
 deep key, three params: ok 9,5,3,1
   hook saw the calls: true
   hook saw the calls: true
 under a debug hook: ok 1,3,5,9
+field key, as a stable sort: ok true
+field key, instances: ok 3,5,9
+field key, _get: ok 9,5,3
+field key, _get throws: error: Error in '_get' metamethod: boom
+field key, _get shrinks the array: error: array resized during sort operation
+field key missing, array unchanged: ok element 1 has no slot 'k': 2,null,0
+field key is not a type method: error: element 0 has no slot 'len'
+field key of a weakref: ok 1,2
+integer key: error: parameter 1 of 'sortby' has an invalid type 'integer' ; expected: 'string|function|function'
+null and bool keys: ok 1,3,2
+null keys first: ok 1,3,2,0
+null keys first, strings: ok null,a,b
+table key, array unchanged: ok key of element 1 has invalid type 'table'; expected null, bool, integer, float, string or instance with _cmp: 5,3,9
+array field key: error: key of element 0 has invalid type 'array'; expected null, bool, integer, float, string or instance with _cmp
+function key: error: key of element 0 has invalid type 'function'; expected null, bool, integer, float, string or instance with _cmp
+class key: error: key of element 0 has invalid type 'class'; expected null, bool, integer, float, string or instance with _cmp
+instance key without _cmp: error: key of element 0 has invalid type 'instance'; expected null, bool, integer, float, string or instance with _cmp
+one element, invalid key not read: ok 1
+one element, missing field key not read: ok 1
+key param with a default: ok 9,5,3
+key with a vararg tail: ok 3,5,9
+native key past the budget: error: wrong number of parameters passed to native closure 'takes_four_args' (4 passed, 5 required)
 weakref elements keep weak ownership: ok true
 weakref identity keys: ok 1,2
 expired weakref elements: ok -1,3

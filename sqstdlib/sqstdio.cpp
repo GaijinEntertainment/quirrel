@@ -27,10 +27,8 @@ SQInteger sqstd_fwrite(const SQUserPointer buffer, SQInteger size, SQInteger cou
 
 SQInteger sqstd_fseek(SQFILE file, SQInteger offset, SQInteger origin)
 {
-#ifdef _SQ64
     if (offset > INT_MAX || offset < INT_MIN)
         return -1;
-#endif
 
     SQInteger realorigin;
     switch(origin) {
@@ -191,7 +189,7 @@ static SQInteger _file_constructor(HSQUIRRELVM v)
     if(SQ_FAILED(sq_setinstanceup(v,1,f))) {
         f->~SQFile();
         sq_free(alloc_ctx,f,sizeof(SQFile));
-        return sq_throwerror(v, "cannot create blob with negative size");
+        return sq_throwerror(v, "cannot create file");
     }
     sq_setreleasehook(v,1,_file_releasehook);
     return 0;
@@ -250,11 +248,12 @@ SQRESULT sqstd_createfile(HSQUIRRELVM v, SQFILE file,SQBool own)
 SQRESULT sqstd_getfile(HSQUIRRELVM v, SQInteger idx, SQFILE *file)
 {
     SQFile *fileobj = NULL;
-    if(SQ_SUCCEEDED(sq_getinstanceup(v,idx,(SQUserPointer*)&fileobj,(SQUserPointer)SQSTD_FILE_TYPE_TAG))) {
-        *file = fileobj->GetHandle();
-        return SQ_OK;
-    }
-    return sq_throwerror(v,"not a file");
+    if(SQ_FAILED(sq_getinstanceup(v,idx,(SQUserPointer*)&fileobj,(SQUserPointer)SQSTD_FILE_TYPE_TAG)))
+        return sq_throwerror(v,"not a file");
+    if(!fileobj)
+        return sq_throwerror(v,"the file is invalid");
+    *file = fileobj->GetHandle();
+    return SQ_OK;
 }
 
 
@@ -265,7 +264,8 @@ static const SQRegFunctionFromStr iolib_funcs[] = {
 SQRESULT sqstd_register_iolib(HSQUIRRELVM v)
 {
     SQInteger top = sq_gettop(v);
-    declare_stream(v,"file",(SQUserPointer)SQSTD_FILE_TYPE_TAG,"std_file",_file_methods,iolib_funcs);
+    if(SQ_FAILED(declare_stream(v,"file",(SQUserPointer)SQSTD_FILE_TYPE_TAG,"std_file",_file_methods,iolib_funcs)))
+        return SQ_ERROR;
     sq_pushstring(v,"stdout",-1);
     sqstd_createfile(v,stdout,SQFalse);
     sq_newslot(v,-3,SQFalse);

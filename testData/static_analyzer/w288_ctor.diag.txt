@@ -1,4 +1,4 @@
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_ctor.nut:30:9
 
 let _a = Squad()
@@ -51,7 +51,7 @@ let Team = class {
 }
 
 
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (2).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (2).
 testData/static_analyzer/w288_ctor.nut:35:11
 
 let _e = Team(4, "red", 1)
@@ -68,7 +68,7 @@ local Shared = class { constructor(_a) {} }
 local Use = Shared
 
 
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_ctor.nut:37:9
 
 let _f = Plain()
@@ -86,7 +86,7 @@ class Squad {
 }
 
 
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_ctor.nut:39:9
 
 let _h = Unit(4)
@@ -104,7 +104,7 @@ class Squad {
 }
 
 
-WARNING: w288 (param-count) Function 'constructor' (0..0 parameters) is called with the wrong number of arguments (1).
+WARNING: w288 (param-count) Function 'constructor' (0 parameters) is called with the wrong number of arguments (1).
 testData/static_analyzer/w288_ctor.nut:40:9
 
 let _j = Corps()
@@ -158,7 +158,7 @@ let Team = class {
 }
 
 
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_ctor.nut:45:10
 
 let _p = Late()
@@ -176,7 +176,7 @@ class InPlace(class { constructor(_n) {} }) {}
 local Again = class(Squad) {}
 
 
-WARNING: w288 (param-count) Function 'constructor' (1..1 parameters) is called with the wrong number of arguments (0).
+WARNING: w288 (param-count) Function 'constructor' (1 parameter) is called with the wrong number of arguments (0).
 testData/static_analyzer/w288_ctor.nut:55:4
 
     Loop()
@@ -194,7 +194,7 @@ class Squad {
 }
 
 
-WARNING: w288 (param-count) Function 'constructor' (2..2 parameters) is called with the wrong number of arguments (1).
+WARNING: w288 (param-count) Function 'constructor' (2 parameters) is called with the wrong number of arguments (1).
 testData/static_analyzer/w288_ctor.nut:73:14
 
 let _shared = Shared(1)

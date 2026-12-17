@@ -1,0 +1,36 @@
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_read_between.nut:6:2
+
+  tmp = foo.z
+  tmp = foo.w
+  ^----------
+  return tmp
+
+
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_read_between.nut:30:2
+
+  other.y = 7
+  tab.x = 8
+  ^--------
+}
+
+
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_read_between.nut:38:2
+
+  cb = @() tmp
+  tmp = foo.z
+  ^----------
+  return cb
+
+
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_read_between.nut:56:2
+
+  cb = [@() tmp]
+  tmp = foo.z
+  ^----------
+  return cb
+
+

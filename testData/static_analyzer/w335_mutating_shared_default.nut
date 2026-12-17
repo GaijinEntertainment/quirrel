@@ -114,3 +114,11 @@ function reassigned_in_nested_function(t = {}) {
     }
     f()
 }
+
+function compound_after_reassign_nested(p = Pt(0), c1 = false, c2 = false) {
+    p = Pt(1)
+    if (c1)
+        if (c2)
+            p += 1
+    p.x = 3
+}

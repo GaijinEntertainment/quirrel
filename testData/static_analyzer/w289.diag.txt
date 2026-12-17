@@ -1,4 +1,4 @@
-WARNING: w289 (param-pos) The function parameter 'aaax' seems to be in the wrong position.
+WARNING: w289 (param-pos) The function parameter 'aaa_x' seems to be in the wrong position.
 testData/static_analyzer/w289.nut:6:13
 
 local b = -1;

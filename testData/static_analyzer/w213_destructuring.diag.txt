@@ -1,0 +1,9 @@
+WARNING: w213 (then-and-else-equals) 'then' statement is equivalent to 'else' statement.
+testData/static_analyzer/w213_destructuring.nut:61:7
+
+  }
+  else {
+       ^
+    let { a = 1, _b = 1 } = t
+
+

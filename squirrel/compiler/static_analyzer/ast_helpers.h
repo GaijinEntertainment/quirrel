@@ -1,5 +1,7 @@
 #pragma once
 
+#include "operator_classification.h"
+
 namespace SQCompilation
 {
 
@@ -29,6 +31,16 @@ inline const Expr *skipUnary(const Expr *e) {
   }
 
   return e;
+}
+
+inline bool literalTruthValue(const LiteralExpr *l) {
+  switch (l->kind()) {
+    case LK_BOOL: return l->b();
+    case LK_INT: return l->i() != 0;
+    case LK_FLOAT: return l->f() != 0;
+    case LK_STRING: return true;
+    default: return false;
+  }
 }
 
 inline const Statement *lastNonEmpty(const Block *b, int32_t &effectiveSize) {
@@ -116,6 +128,9 @@ inline const FunctionExpr *extractFunction(const Node *n) {
 
 
 inline const Expr *extractAssignedExpression(const Node *n) {
+  if (n->op() == TO_EXPR_STMT)
+    n = static_cast<const ExprStatement *>(n)->expression();
+
   if (n->op() == TO_ASSIGN || n->op() == TO_NEWSLOT)
     return static_cast<const BinExpr *>(n)->rhs();
 
@@ -151,25 +166,24 @@ inline const Id *extractReceiver(const Expr *e) {
 }
 
 
-inline bool isFallThroughStatement(const Statement *stmt) {
-  TreeOp op = stmt->op();
-
-  return op != TO_RETURN && op != TO_THROW && op != TO_BREAK && op != TO_CONTINUE;
-}
-
-
 inline bool isFallThroughBranch(const Statement *stmt) {
-  if (stmt->op() != TO_BLOCK)
-    return isFallThroughStatement(stmt);
+  if (isBlockTerminatorStatement(stmt->op()))
+    return false;
 
-  const Block *blk = stmt->asBlock();
-
-  for (const Statement *s : blk->statements()) {
-    if (!isFallThroughStatement(s))
-      return false;
+  switch (stmt->op()) {
+  case TO_BLOCK:
+    for (const Statement *s : stmt->asBlock()->statements()) {
+      if (!isFallThroughBranch(s))
+        return false;
+    }
+    return true;
+  case TO_IF: {
+    const IfStatement *ifStmt = static_cast<const IfStatement *>(stmt);
+    return !ifStmt->elseBranch() || isFallThroughBranch(ifStmt->thenBranch()) || isFallThroughBranch(ifStmt->elseBranch());
   }
-
-  return true;
+  default:
+    return true;
+  }
 }
 
 }

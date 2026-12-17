@@ -1,0 +1,4 @@
+same instance for one pointer: true
+other pointer, other instance: false
+write reaches C++: 42
+read sees C++: 42

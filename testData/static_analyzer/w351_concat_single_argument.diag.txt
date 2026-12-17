@@ -1,0 +1,25 @@
+WARNING: w351 (concat-single-argument) 'concat' with one argument only converts it to a string. Is a ')' in the wrong position?
+testData/static_analyzer/w351_concat_single_argument.nut:7:9
+
+let a1 = "".concat(loc("userlog/buy_resource/", kind)) //warning:concat-single-argument
+         ^--------------------------------------------
+let a2 = ", ".concat(kind) //warning:concat-single-argument
+
+
+WARNING: w351 (concat-single-argument) 'concat' with one argument only converts it to a string. Is a ')' in the wrong position?
+testData/static_analyzer/w351_concat_single_argument.nut:8:9
+
+let a1 = "".concat(loc("userlog/buy_resource/", kind)) //warning:concat-single-argument
+let a2 = ", ".concat(kind) //warning:concat-single-argument
+         ^----------------
+let a3 = "".concat(parts.first) //warning:concat-single-argument
+
+
+WARNING: w351 (concat-single-argument) 'concat' with one argument only converts it to a string. Is a ')' in the wrong position?
+testData/static_analyzer/w351_concat_single_argument.nut:9:9
+
+let a2 = ", ".concat(kind) //warning:concat-single-argument
+let a3 = "".concat(parts.first) //warning:concat-single-argument
+         ^---------------------
+
+

@@ -10,29 +10,36 @@ Compiles `pattern` into a reusable `regexp` instance.
 
 ## Return value
 
-A compiled pattern. Call `match`, `search` or `capture` on it any number of
-times; the same instance can be reused for every call.
+A reusable compiled pattern. Cloning it throws `cannot clone regexp`.
+On an instance created without the constructor, `match`, `search`,
+`capture` and `subexpcount` throw `invalid regexp object`.
 
 ## Errors
 
-Throws a description of the problem when `pattern` does not parse, for
-example `unterminated character class`, `expected paren` or `quantifier
-value too large`. Throws `backreferences are not supported` for `\1`-`\9`,
-and `lazy quantifiers are not supported` for `*?`, `+?` or `??`: both are
-syntax this engine recognizes and rejects by design, not syntax it fails
-to parse. An excessively large or deeply nested pattern throws `pattern too
-complex` or `pattern exceeds maximum allowed nesting depth` while compiling,
-before anything is matched.
+An invalid pattern throws a description of the problem, such as
+`unterminated character class`, `expected paren` or `quantifier value too large`.
+A NUL byte in `pattern` throws `NUL in regexp pattern`.
+`\1`-`\9` throw `backreferences are not supported` outside a character class.
+`*?`, `+?` and `??` throw `lazy quantifiers are not supported`.
+An excessively large or deeply nested pattern throws `pattern too complex`
+or `pattern exceeds maximum allowed nesting depth` during compilation.
 
 ## Notes
 
-This is not PCRE; it is a small classic-regex engine. What it supports:
+The engine works on bytes. A UTF-8 literal matches its exact bytes. A class,
+dot or quantifier on a single byte does not decode a Unicode character.
+Group a multibyte literal before repeating it. The input `str` can contain NUL.
+
+Supported syntax includes the following elements.
 
 - `.` - any byte, including a newline
-- `^`, `$` - the start and end of the whole subject string; there is no per-line or multiline mode
+- `^` at the start of a branch and `$` - the start and end of the search
+  range. In `search` and `capture` the range starts at `start` and ends
+  at `str.len()`. Each anchor can stand alone.
 - `|` - alternation
 - `(...)` - a capturing group; `(?:...)` - a group that does not capture
-- `[...]`, `[^...]` - a character class and its negation, with `a-z` ranges
+- `[...]`, `[^...]` - a character class and its negation, with `a-z` ranges.
+  Both endpoints must be literal bytes. Balanced matches are invalid in classes.
 - `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}` - greedy quantifiers; there is no lazy form, see Errors
 - `\d` `\D` `\w` `\W` `\s` `\S` `\a` `\A` `\x` `\X` `\c` `\C` `\p` `\P` - class shorthands for digit, word character, space, letter, hex digit, control and punctuation, and their negations
 - `\l`, `\u` - a single lowercase or uppercase letter. Despite the letter used, these match one character; they do not change the case of anything
@@ -40,10 +47,9 @@ This is not PCRE; it is a small classic-regex engine. What it supports:
 - `\m<open><close>`, for example `\m()` or `\m<>` - text balanced between a pair of characters, skipping nested pairs; this is a Quirrel extension with no equivalent in the old table for this engine
 - `\t`, `\n`, `\r`, `\f`, `\v`, `\\` - the usual literal escapes
 
-`\1`-`\9` and `\l`/`\u` mean something different, or nothing special,
-inside a `[...]` class: there `\1` is just the digit `1` and `\b` is just the
-letter `b`, since backreferences and word boundaries make no sense inside a
-class.
+Inside a `[...]` class, `\1` through `\9` match literal digits and `\b` and
+`\B` match the letters `b` and `B`. Class shorthands such as `\l` and `\u`
+keep their usual meaning.
 
 ## Example
 

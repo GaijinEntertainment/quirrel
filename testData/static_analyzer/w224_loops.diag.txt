@@ -1,0 +1,90 @@
+WARNING: w224 (empty-body) 'foreach' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:4:21
+
+function emptyBodies(arr, a) {
+  foreach (_v in arr);
+                     ^
+  for (local i = 0; i < 10; i++);
+
+
+WARNING: w224 (empty-body) 'for' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:5:32
+
+  foreach (_v in arr);
+  for (local i = 0; i < 10; i++);
+                                ^
+  if (a)
+
+
+WARNING: w224 (empty-body) 'else' branch of 'if' has an empty body.
+testData/static_analyzer/w224_loops.nut:8:6
+
+    print("x")
+  else;
+      ^
+  do ; while (arr.pop())
+
+
+WARNING: w224 (empty-body) 'do-while' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:9:5
+
+  else;
+  do ; while (arr.pop())
+     ^
+}
+
+
+WARNING: w224 (empty-body) 'foreach' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:13:23
+
+function emptyBracedBodies(arr, a) {
+  foreach (_v in arr) {;}
+                       ^
+  for (local i = 0; i < 10; i++) { ; ; }
+
+
+WARNING: w224 (empty-body) 'for' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:14:37
+
+  foreach (_v in arr) {;}
+  for (local i = 0; i < 10; i++) { ; ; }
+                                     ^
+  if (a)
+
+
+WARNING: w224 (empty-body) 'else' branch of 'if' has an empty body.
+testData/static_analyzer/w224_loops.nut:17:8
+
+    print("x")
+  else {;}
+        ^
+  do {;} while (arr.pop())
+
+
+WARNING: w224 (empty-body) 'do-while' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:18:6
+
+  else {;}
+  do {;} while (arr.pop())
+      ^
+}
+
+
+WARNING: w224 (empty-body) 'foreach' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:22:27
+
+function destructuringForeach(arr) {
+  foreach ([_a, _b] in arr);
+                           ^
+  foreach ({_c} in arr);
+
+
+WARNING: w224 (empty-body) 'foreach' loop has an empty body.
+testData/static_analyzer/w224_loops.nut:23:23
+
+  foreach ([_a, _b] in arr);
+  foreach ({_c} in arr);
+                       ^
+  foreach ([_d] in arr) { print("y") }
+
+

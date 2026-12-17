@@ -246,7 +246,7 @@ public:
         HSQOBJECT funcObj;
         if (SQ_FAILED(sq_obj_get(vm, &hSelf, &hKey, &funcObj, raw)))
             return Function();
-        if (funcObj._type != OT_CLOSURE && funcObj._type != OT_NATIVECLOSURE) {
+        if (sq_type(funcObj) != OT_CLOSURE && sq_type(funcObj) != OT_NATIVECLOSURE) {
             sq_poptop(vm);
             return Function();
         }
@@ -345,28 +345,6 @@ public:
     }
 
     Table(HSQOBJECT o, HSQUIRRELVM v) : TableBase(o, v) {
-    }
-};
-
-
-class RootTable : public TableBase {
-public:
-    RootTable(HSQUIRRELVM v) : TableBase(v) {
-        sq_pushroottable(vm);
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm,-1,&obj)));
-        sq_addref(vm, &obj);
-        sq_pop(v,1); // pop root table
-    }
-};
-
-
-class RegistryTable : public TableBase {
-public:
-    RegistryTable(HSQUIRRELVM v) : TableBase(v) {
-        sq_pushregistrytable(v);
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm,-1,&obj)));
-        sq_addref(vm, &obj);
-        sq_pop(v,1); // pop the registry table
     }
 };
 

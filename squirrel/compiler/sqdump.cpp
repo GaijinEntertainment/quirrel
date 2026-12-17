@@ -132,7 +132,7 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
             default:
                 break;
             }
-            bool arg1F = inst.op == _OP_JCMPF || inst.op == _OP_LOADFLOAT;
+            bool arg1F = inst.op == _OP_LOADFLOAT;
             if (arg1F)
                 streamprintf(stream, "[line%c%03d]%c[op %03d] %15s %d %1.9g %d %d", isStepPoint ? '-' : ' ', (SQInt32)line, curInstr, (SQInt32)n,
                     g_InstrDesc[inst.op].name, inst._arg0, inst._farg1, inst._arg2, inst._arg3);
@@ -337,7 +337,7 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
                 break;
 
             case _OP_PREPCALL:
-                streamprintf(stream, "  // r%d[r%d] -> func=r%d, this=r%d", int(inst._arg2), int(inst._arg1), int(inst._arg0), int(inst._arg3));
+                streamprintf(stream, "  // r%d[r%d] -> func=r%d, this=r%d", int(inst._arg2), int(inst._arg1), int(inst._arg0), int(inst._arg0) + 1);
                 break;
 
             case _OP_PREPCALLK: {
@@ -349,7 +349,7 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
                 else {
                     streamprintf(stream, "?");
                 }
-                streamprintf(stream, "] -> func=r%d, this=r%d", int(inst._arg0), int(inst._arg3));
+                streamprintf(stream, "] -> func=r%d, this=r%d", int(inst._arg0), int(inst._arg0) + 1);
                 break;
             }
 
@@ -488,16 +488,8 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
                 streamprintf(stream, "  // r%d[r%d] %c= %d -> r%d", int(inst._arg1), int(inst._arg2), inst._sarg3() < 0 ? '-' : '+', abs(int(inst._sarg3())), int(inst._arg0));
                 break;
 
-            case _OP_INCL:
-                streamprintf(stream, "  // r%d %c= %d", int(inst._arg1), inst._sarg3() < 0 ? '-' : '+', abs(int(inst._sarg3())));
-                break;
-
             case _OP_PINC:
                 streamprintf(stream, "  // r%d[r%d] (old -> r%d) %c= %d", int(inst._arg1), int(inst._arg2), int(inst._arg0), inst._sarg3() < 0 ? '-' : '+', abs(int(inst._sarg3())));
-                break;
-
-            case _OP_PINCL:
-                streamprintf(stream, "  // r%d (old -> r%d) %c= %d", int(inst._arg1), int(inst._arg0), inst._sarg3() < 0 ? '-' : '+', abs(int(inst._sarg3())));
                 break;
 
             case _OP_COMPARITH: {
@@ -505,21 +497,6 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
                 int validx = unsigned(inst._arg1) & 0xFFFF;
                 streamprintf(stream, "  // r%d[r%d] %c= r%d -> r%d", selfidx, int(inst._arg2),
                     char(inst._arg3), validx, int(inst._arg0));
-                break;
-            }
-
-            case _OP_COMPARITH_K: {
-                int selfidx = (unsigned(inst._arg1) >> 16) & 0xFFFF;
-                int validx = unsigned(inst._arg1) & 0xFFFF;
-                streamprintf(stream, "  // r%d.[", selfidx);
-                if (unsigned(inst._arg2) < unsigned(_nliterals)) {
-                    const SQObjectPtr &key = _literals[inst._arg2];
-                    DumpLiteral(stream, key);
-                }
-                else {
-                    streamprintf(stream, "?");
-                }
-                streamprintf(stream, "] %c= r%d -> r%d", char(inst._arg3), validx, int(inst._arg0));
                 break;
             }
 
@@ -610,34 +587,6 @@ void DumpInstructions(const StreamCB &stream, SQLineInfosHeader *lineinfos, int 
                 break;
             }
 
-            case _OP_JCMPI: {
-                const char *cmpop = "?";
-                bool negate = !(inst._arg3 >> 3);
-                switch (inst._arg3 & 0x7) {
-                    case CMP_G: cmpop = negate ? "<=" : ">"; break;
-                    case CMP_GE: cmpop = negate ? "<" : ">="; break;
-                    case CMP_L: cmpop = negate ? ">=" : "<"; break;
-                    case CMP_LE: cmpop = negate ? ">" : "<="; break;
-                    case CMP_3W: cmpop = "<=>"; break;
-                }
-                streamprintf(stream, "  // if r%d %s %d jump to %d", int(inst._arg2), cmpop, int(inst._arg1), i + inst._sarg0() + 1);
-                break;
-            }
-
-            case _OP_JCMPF: {
-                const char *cmpop = "?";
-                bool negate = !(inst._arg3 >> 3);
-                switch (inst._arg3 & 0x7) {
-                    case CMP_G: cmpop = negate ? "<=" : ">"; break;
-                    case CMP_GE: cmpop = negate ? "<" : ">="; break;
-                    case CMP_L: cmpop = negate ? ">=" : "<"; break;
-                    case CMP_LE: cmpop = negate ? ">" : "<="; break;
-                    case CMP_3W: cmpop = "<=>"; break;
-                }
-                streamprintf(stream, "  // if r%d %s %g jump to %d", int(inst._arg2), cmpop, inst._farg1, i + inst._sarg0() + 1);
-                break;
-            }
-
             case _OP_PUSHTRAP:
                 streamprintf(stream, "  // catch -> r%d, jump to %d", int(inst._arg0), i + inst._arg1 + 1);
                 break;
@@ -719,8 +668,6 @@ static void DumpImpl(const StreamCB &stream, SQFunctionProto *func, bool deep, i
     streamprintf(stream, "*****FUNCTION [%s]\n", _stringval(func->GetName()));
     DumpLiterals(stream, func->_literals, func->_nliterals);
     streamprintf(stream, "-----RESULT TYPE MASK = 0x%X\n", func->_result_type_mask);
-    if (func->_isAsync)
-        streamprintf(stream, "-----ASYNC\n");
     streamprintf(stream, "-----PARAMS\n");
     if (func->_varparams)
         streamprintf(stream, "<<VARPARAMS>>\n");

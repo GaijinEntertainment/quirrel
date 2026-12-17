@@ -38,68 +38,10 @@
 
 namespace Sqrat {
 
-namespace vargs
-{
-  template<typename T>
-  T&  extract(Var<T>& var)
-  {
-    return  var.value;
-  }
-
-  template<typename T>
-  T  extract(T&& var)
-  {
-    return  var;
-  }
-
-  template <class C, class Tuple, size_t... Indexes>
-  C *apply_ctor_helper(SQRAT_STD::index_sequence<Indexes...>, Tuple &&args)
-  {
-    (void)args; // 'args' is unused in case of empty 'Indexes'
-    return new C(extract(SQRAT_STD::get<Indexes>(args))...);
-  }
-
-  template <class C, class Tuple>
-  C *apply_ctor(Tuple &&tup)
-  {
-    constexpr auto argsN = SQRAT_STD::tuple_size<SQRAT_STD::decay_t<Tuple>>::value;
-    return apply_ctor_helper<C>(SQRAT_STD::make_index_sequence<argsN>(), tup);
-  }
-
-  template <class C, class Tuple, size_t... Indexes>
-  void apply_placement_ctor_helper(void *mem, SQRAT_STD::index_sequence<Indexes...>, Tuple &&args)
-  {
-    (void)args;
-    new (mem) C(extract(SQRAT_STD::get<Indexes>(args))...);
-  }
-
-  template <class C, class Tuple>
-  void apply_placement_ctor(void *mem, Tuple &&tup)
-  {
-    constexpr auto argsN = SQRAT_STD::tuple_size<SQRAT_STD::decay_t<Tuple>>::value;
-    apply_placement_ctor_helper<C>(mem, SQRAT_STD::make_index_sequence<argsN>(), tup);
-  }
+template<class C>
+SQInteger ThrowNoDefaultCtor(HSQUIRRELVM vm) {
+    return sqstd_throwerrorf(vm, "%s has no default constructor", ClassType<C>::ClassName().c_str());
 }
-
-template <class T, bool b>
-struct NewC
-{
-    T* p;
-    NewC()
-    {
-       p = new T();
-    }
-};
-
-template <class T>
-struct NewC<T, false>
-{
-    T* p;
-    NewC()
-    {
-       p = 0;
-    }
-};
 
 template<class C>
 class DefaultAllocator {
@@ -107,17 +49,10 @@ class DefaultAllocator {
 public:
 
     static SQInteger New(HSQUIRRELVM vm) {
-        if constexpr (SQRAT_STD::is_default_constructible<C>::value && sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
-            C* ptr = nullptr;
-            sq_getinstanceup(vm, 1, (SQUserPointer*)&ptr, nullptr);
-            if (ptr) {
-                new (ptr) C();
-                sq_setreleasehook(vm, 1, &ClassType<C>::DestructInline);
-                return 0;
-            }
-        }
-        ClassType<C>::SetManagedInstance(vm, 1, NewC<C, SQRAT_STD::is_default_constructible<C>::value >().p);
-        return 0;
+        if constexpr (!SQRAT_STD::is_default_constructible<C>::value)
+            return ThrowNoDefaultCtor<C>(vm);
+        else
+            return iNew<>(vm);
     }
 
     static SQInteger iNew(HSQUIRRELVM vm) {
@@ -128,17 +63,17 @@ public:
     static SQInteger iNew(HSQUIRRELVM vm) {
         if (!vargs::check_var_types<A...>(vm, 2))
             return SQ_ERROR;
-        auto vars = vargs::make_vars<A...>(vm, 2);
+        vargs::ArgPack<A...> args(vm, 2);
         if constexpr (sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
-            C* ptr = nullptr;
-            sq_getinstanceup(vm, 1, (SQUserPointer*)&ptr, nullptr);
+            C* ptr = static_cast<C*>(sq_getinlineuserdata(vm, 1));
             if (ptr) {
-                vargs::apply_placement_ctor<C>(ptr, SQRAT_STD::move(vars));
+                args.call([ptr](auto &...v) { Sqrat::construct_at(ptr, v...); });
+                sq_setinstanceup(vm, 1, ptr);
                 sq_setreleasehook(vm, 1, &ClassType<C>::DestructInline);
                 return 0;
             }
         }
-        C *inst = vargs::apply_ctor<C>(vars);
+        C *inst = args.call([](auto &...v) { return new C(v...); });
         ClassType<C>::SetManagedInstance(vm, 1, inst);
         return 0;
     }
@@ -149,11 +84,10 @@ public:
     // or heap allocation as fallback for large types.
     static SQInteger Copy(HSQUIRRELVM vm, SQInteger idx, const void* value) {
         if constexpr (sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
-            // Inline path: _userpointer already points to inline space from sq_createinstance
-            C* ptr = nullptr;
-            sq_getinstanceup(vm, idx, (SQUserPointer*)&ptr, nullptr);
+            C* ptr = static_cast<C*>(sq_getinlineuserdata(vm, idx));
             if (ptr) {
-                new (ptr) C(*static_cast<const C*>(value));
+                Sqrat::construct_at(ptr, *static_cast<const C*>(value));
+                sq_setinstanceup(vm, idx, ptr);
                 sq_setreleasehook(vm, idx, &ClassType<C>::DestructInline);
                 return 0;
             }
@@ -172,10 +106,7 @@ public:
         return sqstd_throwerrorf(vm, "Construction of %s is not allowed", ClassType<C>::ClassName().c_str());
     }
 
-    static SQInteger Copy(HSQUIRRELVM vm, SQInteger idx, const void* value) {
-        SQRAT_UNUSED(vm);
-        SQRAT_UNUSED(idx);
-        SQRAT_UNUSED(value);
+    static SQInteger Copy(HSQUIRRELVM vm, SQInteger, const void*) {
         return sqstd_throwerrorf(vm, "Cloning of %s is not allowed", ClassType<C>::ClassName().c_str());
     }
 };
@@ -189,17 +120,7 @@ public:
     }
 
     static SQInteger Copy(HSQUIRRELVM vm, SQInteger idx, const void* value) {
-        if constexpr (sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
-            C* ptr = nullptr;
-            sq_getinstanceup(vm, idx, (SQUserPointer*)&ptr, nullptr);
-            if (ptr) {
-                new (ptr) C(*static_cast<const C*>(value));
-                sq_setreleasehook(vm, idx, &ClassType<C>::DestructInline);
-                return 0;
-            }
-        }
-        ClassType<C>::SetManagedInstance(vm, idx, new C(*static_cast<const C*>(value)));
-        return 0;
+        return DefaultAllocator<C>::Copy(vm, idx, value);
     }
 };
 
@@ -209,8 +130,10 @@ class NoCopy {
 public:
 
     static SQInteger New(HSQUIRRELVM vm) {
-        ClassType<C>::SetManagedInstance(vm, 1, NewC<C, SQRAT_STD::is_default_constructible<C>::value >().p);
-        return 0;
+        if constexpr (!SQRAT_STD::is_default_constructible<C>::value)
+            return ThrowNoDefaultCtor<C>(vm);
+        else
+            return iNew<>(vm);
     }
 
     static SQInteger iNew(HSQUIRRELVM vm) {
@@ -221,16 +144,13 @@ public:
     static SQInteger iNew(HSQUIRRELVM vm) {
         if (!vargs::check_var_types<A...>(vm, 2))
             return SQ_ERROR;
-        auto vars = vargs::make_vars<A...>(vm, 2);
-        C *inst = vargs::apply_ctor<C>(vars);
+        vargs::ArgPack<A...> args(vm, 2);
+        C *inst = args.call([](auto &...v) { return new C(v...); });
         ClassType<C>::SetManagedInstance(vm, 1, inst);
         return 0;
     }
 
-    static SQInteger Copy(HSQUIRRELVM vm, SQInteger idx, const void* value) {
-        SQRAT_UNUSED(vm);
-        SQRAT_UNUSED(idx);
-        SQRAT_UNUSED(value);
+    static SQInteger Copy(HSQUIRRELVM vm, SQInteger, const void*) {
         return sqstd_throwerrorf(vm, "Cloning of %s is not allowed", ClassType<C>::ClassName().c_str());
     }
 };

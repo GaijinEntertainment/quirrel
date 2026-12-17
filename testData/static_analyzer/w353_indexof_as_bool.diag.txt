@@ -1,0 +1,88 @@
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:6:6
+
+function f1(v) {
+  if (arr.indexof(v)) //warning:indexof-as-bool
+      ^-------------
+    return 1
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:12:18
+
+function f2(s, p) {
+  if (p != "" && (s.indexof(p))) //warning:indexof-as-bool
+                  ^-----------
+    return 1
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:17:15
+
+let f3 = @(v) !arr.indexof(v) //warning:indexof-as-bool
+               ^-------------
+let f4 = @(v) arr.indexof(v) ? "yes" : "no" //warning:indexof-as-bool
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:18:14
+
+let f3 = @(v) !arr.indexof(v) //warning:indexof-as-bool
+let f4 = @(v) arr.indexof(v) ? "yes" : "no" //warning:indexof-as-bool
+              ^-------------
+let f5 = @(s) s.indexof("x") || s.indexof("y") //warning:indexof-as-bool
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:19:14
+
+let f4 = @(v) arr.indexof(v) ? "yes" : "no" //warning:indexof-as-bool
+let f5 = @(s) s.indexof("x") || s.indexof("y") //warning:indexof-as-bool
+              ^-------------
+let f7 = @(v, ok) arr.indexof(v) && ok ? 1 : 0 //warning:indexof-as-bool
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:20:18
+
+let f5 = @(s) s.indexof("x") || s.indexof("y") //warning:indexof-as-bool
+let f7 = @(v, ok) arr.indexof(v) && ok ? 1 : 0 //warning:indexof-as-bool
+                  ^-------------
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:23:17
+
+function f8(v, a, b) {
+  if (a && (b || arr.indexof(v))) //warning:indexof-as-bool
+                 ^-------------
+    return 1
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:29:9
+
+function f6(v) {
+  while (arr.indexof(v)) //warning:indexof-as-bool
+         ^-------------
+    arr.remove(0)
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:33:28
+
+    arr.remove(0)
+  } while (arr.len() > 0 && arr.indexof(v)) //warning:indexof-as-bool
+                            ^-------------
+  for (local i = 0; arr.indexof(v + i); ++i) //warning:indexof-as-bool
+
+
+WARNING: w353 (indexof-as-bool) 'indexof' gives an index or null, and index 0 is false here. Compare the result with null.
+testData/static_analyzer/w353_indexof_as_bool.nut:34:20
+
+  } while (arr.len() > 0 && arr.indexof(v)) //warning:indexof-as-bool
+  for (local i = 0; arr.indexof(v + i); ++i) //warning:indexof-as-bool
+                    ^-----------------
+    arr.remove(0)
+
+

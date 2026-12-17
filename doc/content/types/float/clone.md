@@ -13,8 +13,7 @@ apart from its value.
 ## Notes
 
 Takes no arguments. `clone` is a keyword, so `(3.5).clone()` never parses;
-see [`types.Integer.clone`](sym:types.Integer.clone) for the operator and
-computed-index alternatives.
+see [`types.Integer.clone`](sym:types.Integer.clone) for the alternatives.
 
 ## Example
 

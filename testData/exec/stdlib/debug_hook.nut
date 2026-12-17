@@ -28,7 +28,7 @@ function makeGen() {
 
 // Broad opcode workload, executed under the debug hook (inside the thread).
 function workload() {
-  // integer + float arithmetic, mixed comparisons (JCMP/JCMPI/JCMPF/JCMPK)
+  // integer + float arithmetic, mixed comparisons (JCMPK)
   local s = 0
   for (local i = 0; i < 8; i++) {
     if (i % 2 == 0) s += i * 2

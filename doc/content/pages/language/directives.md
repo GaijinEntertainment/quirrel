@@ -87,11 +87,11 @@ and `default` parse as ordinary identifiers.
 
 ## Implicit type methods
 
-By default, indexing a table or instance with a name it does not have falls
-back to a type method of that name. `params.filter` is
-[filter](sym:types.Table.filter) when `params` has no `filter` slot.
-`#forbid-implicit-type-methods` turns that fallback off. A missing slot is
-then always an "index does not exist" error, and never returns a function:
+By default, `.` falls back to a type method when the object has no slot of
+that name. `params.filter` is [filter](sym:types.Table.filter) when `params`
+has no `filter` slot. An index never falls back: `params["filter"]` throws.
+`#forbid-implicit-type-methods` turns this fallback off. Then `.` reads a
+missing slot as `[` does, and never gives a type method:
 
 ```nut
 #forbid-implicit-type-methods

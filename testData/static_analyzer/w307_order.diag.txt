@@ -1,0 +1,52 @@
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'alpha'.
+testData/static_analyzer/w307_order.nut:6:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'alpha'.
+testData/static_analyzer/w307_order.nut:7:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'beta'.
+testData/static_analyzer/w307_order.nut:10:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'beta'.
+testData/static_analyzer/w307_order.nut:11:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'mid'.
+testData/static_analyzer/w307_order.nut:8:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'mid'.
+testData/static_analyzer/w307_order.nut:9:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'zeta'.
+testData/static_analyzer/w307_order.nut:4:0
+
+
+WARNING: w307 (global-id-redef) Redefinition of existing global name 'zeta'.
+testData/static_analyzer/w307_order.nut:5:0
+
+
+WARNING: w295 (undefined-global) Undefined global identifier 'bb'.
+testData/static_analyzer/w307_order.nut:14:6
+
+
+WARNING: w295 (undefined-global) Undefined global identifier 'bb'.
+testData/static_analyzer/w307_order.nut:17:6
+
+
+WARNING: w295 (undefined-global) Undefined global identifier 'cc'.
+testData/static_analyzer/w307_order.nut:16:6
+
+
+WARNING: w295 (undefined-global) Undefined global identifier 'kk'.
+testData/static_analyzer/w307_order.nut:15:6
+
+
+WARNING: w295 (undefined-global) Undefined global identifier 'yy'.
+testData/static_analyzer/w307_order.nut:13:6
+
+

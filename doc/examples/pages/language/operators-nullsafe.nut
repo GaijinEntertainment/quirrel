@@ -7,8 +7,8 @@ println("vehicle.turretAngle ?? 45.0 =", vehicle.turretAngle ?? 45.0)
 // through to 45.0 even though 0.0 is a legitimate angle
 println("vehicle.turretAngle || 45.0 =", vehicle.turretAngle || 45.0)
 
-// ?. stops a missing/null step from throwing, and once it fires the
-// rest of the chain (.,  [], ()) is null-safe too, without repeating ?.
+// ?. stops a missing/null step from throwing. Once it appears in a chain,
+// the rest of the chain (.,  [], ()) is null-safe too, without repeating ?.
 println("vehicle.gunner?.rank.tostring() =", vehicle.gunner?.rank.tostring())
 
 // ?[ ] is the null-safe form of the index operator

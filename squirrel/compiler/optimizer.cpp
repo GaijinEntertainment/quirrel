@@ -8,21 +8,6 @@
 #include "sq_safe_shift.h"
 
 SQOptimizer::SQOptimizer(SQFuncState & func_state) : fs(&func_state), jumps(func_state._full_line_infos._alloc_ctx), codeChanged(false) {}
-#undef _DEBUG_DUMP
-
-#ifdef _DEBUG_DUMP
- void SQOptimizer::debugPrintInstructionPos(const char * message, int instructionIndex)
- {
-    for (int i = 0; i < fs->_full_line_infos.size(); i++)
-        if (fs->_full_line_infos[i]._op >= instructionIndex) {
-            printf("OPTIMIZER: %s  %s:%d\n", message, _stringval(fs->_sourcename), fs->_full_line_infos[i]._line);
-            return;
-        }
-    if (fs->_full_line_infos.size() > 0)
-        printf("OPTIMIZER: %s  %s:%d\n", message, _stringval(fs->_sourcename), fs->_full_line_infos.top()._line);
- }
-#endif
-
 
 static void replaceWithLoadInt(SQFuncState *fs, SQInstruction &ins, unsigned char target, SQInteger value)
 {
@@ -40,7 +25,6 @@ static void replaceWithLoadInt(SQFuncState *fs, SQInstruction &ins, unsigned cha
 
 static void replaceWithLoadFloat(SQInstruction &ins, unsigned char target, SQFloat value)
 {
-    assert(sizeof(SQFloat) == sizeof(SQInt32));
     ins.op = _OP_LOADFLOAT;
     ins._arg0 = target;
     ins._farg1 = value;
@@ -214,9 +198,6 @@ void SQOptimizer::optimizeConstFolding()
                             replaceWithLoadInt(fs, instr[targetInst], operation._arg0, res);
                             changed = true;
                             codeChanged = true;
-                            #ifdef _DEBUG_DUMP
-                                debugPrintInstructionPos("Const folding", i);
-                            #endif
                         }
                     } else { // float
                         SQFloat res = 0;
@@ -243,9 +224,6 @@ void SQOptimizer::optimizeConstFolding()
                             replaceWithLoadFloat(instr[targetInst], operation._arg0, res);
                             changed = true;
                             codeChanged = true;
-                            #ifdef _DEBUG_DUMP
-                                debugPrintInstructionPos("Const folding", i);
-                            #endif
                         }
                     }
                     if (applyOpt && (removeLoadAVar || removeLoadBVar))
@@ -286,9 +264,6 @@ void SQOptimizer::optimizeConstFolding()
                             replaceWithLoadInt(fs, instr[targetInst], operation._arg0, res);
                             changed = true;
                             codeChanged = true;
-                            #ifdef _DEBUG_DUMP
-                                debugPrintInstructionPos("Const folding", i);
-                            #endif
                         }
                     } else { // float
                         SQFloat res = 0;
@@ -303,9 +278,6 @@ void SQOptimizer::optimizeConstFolding()
                             replaceWithLoadFloat(instr[targetInst], operation._arg0, res);
                             changed = true;
                             codeChanged = true;
-                            #ifdef _DEBUG_DUMP
-                                debugPrintInstructionPos("Const folding", i);
-                            #endif
                         }
                     }
                     if (applyOpt && removeLoadAVar) // -V547
@@ -314,62 +286,27 @@ void SQOptimizer::optimizeConstFolding()
                 if (s == _OP_JCMP && (loadA.op == _OP_LOADINT || loadA.op == _OP_LOADFLOAT || loadA.op == _OP_LOAD) &&
                     loadA._arg0 == operation._arg0 &&
                     loadA._arg0 != operation._arg2 &&
-                    ( loadA._arg1 <= 255 || (loadA.op != _OP_LOAD && operation._arg1 >= -128 && operation._arg1 <= 127) ) &&
                     !isUnsafeJumpRange(i, 2))
                 {
-                    bool removeLoadAVar = !isLocalVarInstructions(i, 2);
-                    if (removeLoadAVar && isLocalVarRegister(loadA._arg0, i))
-                        removeLoadAVar = false;
-                    const int targetInst = removeLoadAVar ? i : i + 1;
-                    bool applyOpt = true;
-                    if (loadA.op == _OP_LOAD)
+                    uint32_t constI = loadA._arg1;
+                    if (loadA.op != _OP_LOAD)
+                        constI = fs->GetConstant(loadA.op == _OP_LOADFLOAT ? SQObjectPtr(SQFloat(loadA._farg1)) : SQObjectPtr(SQInteger(loadA._arg1)), 255);
+                    if (constI <= 255u)
                     {
+                        bool removeLoadAVar = !isLocalVarInstructions(i, 2);
+                        if (removeLoadAVar && isLocalVarRegister(loadA._arg0, i))
+                            removeLoadAVar = false;
+                        const int targetInst = removeLoadAVar ? i : i + 1;
                         instr[targetInst]._arg1 = operation._arg1;
                         instr[targetInst]._arg2 = operation._arg2;
                         instr[targetInst]._arg3 = operation._arg3;
-                        instr[targetInst]._arg0 = loadA._arg1;
+                        instr[targetInst]._arg0 = constI;
                         instr[targetInst].op = _OP_JCMPK;
-                    } else if (operation._arg1 < -128 || operation._arg1 > 127) // we can't fit into JCMP(I|F) due to big jump distance
-                    {
-                        const uint32_t constI = fs->GetConstant(loadA.op == _OP_LOADFLOAT ? SQObjectPtr(loadA._farg1) : SQObjectPtr((SQInteger)loadA._arg1), 255);
-                        if (constI <= 255u)
-                        {
-                            instr[targetInst]._arg1 = operation._arg1;
-                            instr[targetInst]._arg2 = operation._arg2;
-                            instr[targetInst]._arg3 = operation._arg3;
-                            instr[targetInst]._arg0 = constI;
-                            instr[targetInst].op = _OP_JCMPK;
-                        } else
-                            applyOpt = false;
-                    } else {
-                        instr[targetInst]._arg3 = operation._arg3; // cmp type
-                        instr[targetInst]._arg1 = loadA._arg1; // compare value
-                        instr[targetInst]._arg2 = operation._arg2;
-                        instr[targetInst]._arg0 = operation._arg1;  // jump target
-                        instr[targetInst].op = loadA.op == _OP_LOADINT ? _OP_JCMPI : _OP_JCMPF;
-                    }
-                    if (applyOpt)
-                    {
                         if (removeLoadAVar)
                             cutRange(i, 2, 1);
-                        const bool convertJumpTarget = instr[targetInst].op == _OP_JCMPI || instr[targetInst].op == _OP_JCMPF;
-                        if (convertJumpTarget)
-                            for (int ji = 0, jie = jumps.size(); ji < jie; ji++)
-                            {
-                                if (jumps[ji].instructionIndex == targetInst)
-                                {
-                                    assert(jumps[ji].jumpArg == JumpArg::JUMP_ARG1);
-                                    jumps[ji].jumpArg = JumpArg::JUMP_ARG0;
-                                    break;
-                                }
-                            }
                         changed = true;
                         codeChanged = true;
-                        #ifdef _DEBUG_DUMP
-                            debugPrintInstructionPos("Jump Const folding", i);
-                        #endif
                     }
-
                 }
             }
 
@@ -392,24 +329,6 @@ void SQOptimizer::optimizeJumpFolding()
                     changed = true;
                     codeChanged = true;
                     instr[i]._arg1 += instr[to]._arg1 + 1;
-                    #ifdef _DEBUG_DUMP
-                        debugPrintInstructionPos("Jump folding", i);
-                    #endif
-                }
-            }
-            if (op == _OP_JCMPI || op == _OP_JCMPF) {
-                int to = (i + instr[i]._sarg0() + 1);
-                if (instr[to].op == _OP_JMP) {
-                    const int nextJumpOfs = instr[i]._sarg0() + instr[to]._arg1 + 1;
-                    if (nextJumpOfs >= -128 && nextJumpOfs <= 127)
-                    {
-                        changed = true;
-                        codeChanged = true;
-                        instr[i]._arg0 = nextJumpOfs;
-                        #ifdef _DEBUG_DUMP
-                            debugPrintInstructionPos("Jump folding", i);
-                        #endif
-                    }
                 }
             }
         }
@@ -427,9 +346,6 @@ void SQOptimizer::optimizeEmptyJumps()
         if (op == _OP_JMP && instr[i]._arg1 == 0) {
             codeChanged = true;
             cutRange(i, 1, 0);
-            #ifdef _DEBUG_DUMP
-                debugPrintInstructionPos("Empty jump", i);
-            #endif
         }
     }
 }
@@ -452,14 +368,10 @@ void SQOptimizer::optimize()
                 case _OP_FOREACH:
                 case _OP_PREFOREACH:
                 case _OP_POSTFOREACH:
-                    jumps.push_back({i, i, i + instr[i]._arg1 + 1, i + instr[i]._arg1 + 1, false, JumpArg::JUMP_ARG1});
-                    break;
-                case _OP_JCMPI:
-                case _OP_JCMPF:
-                    jumps.push_back({i, i, i + instr[i]._sarg0() + 1, i + instr[i]._sarg0() + 1, false, JumpArg::JUMP_ARG0});
+                    jumps.push_back({i, i, i + instr[i]._arg1 + 1, i + instr[i]._arg1 + 1, false});
                     break;
                 case _OP_NULLCOALESCE:
-                    jumps.push_back({i, i, i + instr[i]._arg1, i + instr[i]._arg1, false, JumpArg::JUMP_ARG1});
+                    jumps.push_back({i, i, i + instr[i]._arg1, i + instr[i]._arg1, false});
                     break;
 
                 default:
@@ -474,39 +386,11 @@ void SQOptimizer::optimize()
             for (int i = 0; i < jumps.size(); i++)
                 if (jumps[i].modified) {
                     const int change = (jumps[i].jumpTo - jumps[i].originalJumpTo) - (jumps[i].instructionIndex - jumps[i].originalInstructionIndex);
-                    if (jumps[i].jumpArg == JumpArg::JUMP_ARG1)
-                        instr[jumps[i].instructionIndex]._arg1 += change;
-                    else if (jumps[i].jumpArg == JumpArg::JUMP_ARG0) {
-                        const SQInstruction originalJump = instr[jumps[i].instructionIndex];
-                        const int nextJumpVal = originalJump._sarg0() + change;
-                        if (nextJumpVal >= -128 && nextJumpVal <= 127)
-                        {
-                            instr[jumps[i].instructionIndex]._arg0 = nextJumpVal; // still fit
-                        } else if (instr[jumps[i].instructionIndex].op == _OP_JCMPF || instr[jumps[i].instructionIndex].op == _OP_JCMPI) {
-                            const uint32_t constI = fs->GetConstant(instr[jumps[i].instructionIndex].op == _OP_JCMPF ? SQObjectPtr(originalJump._farg1) : SQObjectPtr((SQInteger)originalJump._arg1), 255);
-                            if (constI <= 255u) // we still fit in const table
-                            {
-                              jumps[i].jumpArg = JumpArg::JUMP_ARG1;
-                              instr[jumps[i].instructionIndex]._arg1 = nextJumpVal;
-                              instr[jumps[i].instructionIndex]._arg0 = constI;
-                              instr[jumps[i].instructionIndex].op = _OP_JCMPK;
-                            } else
-                              assert(0);//todo: we need to convert back to OP_JCMP, and we need to generate load instruction for that
-                        } else
-                          assert(0);//todo: we need to convert back to OP_JCMP, and we need to generate load instruction for that
-                    }
-                    else
-                      assert(0);
+                    instr[jumps[i].instructionIndex]._arg1 += change;
                 }
     }
 
     optimizeJumpFolding();
-
-#ifdef _DEBUG_DUMP
-    for (int i = 0; i < jumps.size(); i++)
-        printf("JUMPS:  instruction: %d  to: %d\n", jumps[i].instructionIndex, jumps[i].jumpTo);
-#endif
-
 }
 
 

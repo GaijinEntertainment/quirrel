@@ -1,0 +1,6 @@
+read before the free: 5
+read: THROW Error in '_get' metamethod: detached Item instance: its native object was freed
+write: THROW Error in '_set' metamethod: detached Item instance: its native object was freed
+argument of a bound function: THROW detached Item instance: its native object was freed
+argument of a custom native: THROW detached Item instance: its native object was freed
+a new push of the same object: 5

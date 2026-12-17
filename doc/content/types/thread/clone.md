@@ -12,8 +12,8 @@ whatever state `t` is in.
 ## Notes
 
 `clone` is a keyword as well as a method name, so by default `t.clone()` and
-`t.$clone()` do not parse. Use the bracket form, `t["clone"]()`, or the
-operator form, `clone t`. Both reach this same method. With
+`t.$clone()` do not parse. Use the operator form, `clone t`, which reaches
+this same method. With
 `#forbid-clone-operator` the word is an ordinary identifier and `t.$clone()`
 compiles.
 

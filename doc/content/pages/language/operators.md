@@ -61,11 +61,24 @@ mirror image. Only `!` always produces a `bool`.
 values above (`0`, `0.0`, `false`) pass through it. A plain `||` used as a
 default replaces a real `0` or `false` with the fallback; `??` does not.
 
-`?.` and `?[` are the null-safe forms of `.` and `[`. If the value on the
-left is `null`, the whole expression is `null` and nothing throws. Once one
-of them fires on a `null`, the compiler treats the rest of the chain (further
-`.`, `[`, or a call) as null-safe too. `a?.b.c[0]()` needs only one `?.`, not
-one at every step.
+`?.`, `?[` and `?()` are the null-safe forms of `.`, `[` and `()`. They give
+`null` in these cases:
+
+- `a?.b` and `a?[k]` give `null` when `a` is `null` or the lookup finds
+  nothing.
+- `f?()` gives `null` when `f` is `null`, and calls nothing.
+
+`.` and `[` look up by different rules, and their null-safe forms keep them:
+
+- `.` and `?.` find a slot, or else a built-in type method of that name. When
+  `t` has no `len` slot, `t?.len` is the `len` method, not `null`.
+  [`#forbid-implicit-type-methods`](page:language/directives#implicit-type-methods)
+  turns this fallback off.
+- `[` and `?[` never fall back to a type method, so `t?["len"]` is `null`.
+
+One `?` is enough for a whole chain. After the first null-safe step, the rest
+of the chain is null-safe too, so `a?.b.c[0]()` gives `null` when any step is
+`null` or missing.
 
 {{example:language/operators-nullsafe}}
 
@@ -115,7 +128,7 @@ let copy = original.clone()  // parse error: expected 'IDENTIFIER'
 ```
 
 The `.$` form fails the same way, because the keyword is the problem, not the
-slot lookup. Write `clone original` instead, or `original["clone"]()`.
+slot lookup. Write `clone original` instead.
 
 With [`#forbid-clone-operator`](page:language/directives#delete-and-clone)
 the operator is off and `clone` is an ordinary identifier, so

@@ -12,6 +12,7 @@
     { "id": "types",            "slug": "types",            "title": "types",     "group": "Base library",     "blurb": "The class object of every built-in type." },
 
     { "id": "math",             "slug": "math",             "title": "math",      "group": "Standard library", "blurb": "Arithmetic, trigonometry, rounding and hashing." },
+    { "id": "math.Int64",       "slug": "math/Int64",       "title": "Int64",     "group": "Standard library", "blurb": "Exact signed 64-bit integer arithmetic." },
     { "id": "deep",             "slug": "deep",             "title": "deep",      "group": "Standard library", "blurb": "Deep compare and deep copy of tables, arrays and instances." },
     { "id": "string",           "slug": "string",           "title": "string",    "group": "Standard library", "blurb": "Formatting, trimming, splitting and regular expressions." },
     { "id": "string.regexp",    "slug": "string/regexp",    "title": "regexp",    "group": "Standard library", "blurb": "A compiled regular expression." },
@@ -23,8 +24,6 @@
     { "id": "system",           "slug": "system",           "title": "system",    "group": "Standard library", "blurb": "Environment variables, shell commands and file management." },
     { "id": "datetime",         "slug": "datetime",         "title": "datetime",  "group": "Standard library", "blurb": "Clock and calendar." },
     { "id": "debug",            "slug": "debug",            "title": "debug",     "group": "Standard library", "blurb": "Introspection, the error handler, the debug hook and the garbage collector." },
-    { "id": "async",            "slug": "async",            "title": "async",     "group": "Standard library", "blurb": "Futures and the async runtime." },
-    { "id": "async.Future",     "slug": "async/future",     "title": "Future",    "group": "Standard library", "blurb": "The result of an async call, available later." },
     { "id": "modules",          "slug": "modules",          "title": "modules",   "group": "Standard library", "blurb": "The module system seen from script." },
 
     { "id": "types.String",     "slug": "types/string",     "title": "string",    "group": "Types", "blurb": "Methods on every string." },

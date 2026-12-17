@@ -1,0 +1,27 @@
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_thrice.nut:3:2
+
+  t.a = 1
+  t.a = 2
+  ^------
+  t.a = 3
+
+
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_thrice.nut:4:2
+
+  t.a = 2
+  t.a = 3
+  ^------
+  return t
+
+
+WARNING: w206 (assigned-twice) Variable is assigned twice successively.
+testData/static_analyzer/w206_thrice.nut:12:2
+
+  a = a + 1
+  a = 3
+  ^----
+  return a
+
+

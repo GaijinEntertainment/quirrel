@@ -32,6 +32,8 @@ function add(a, b) { return a + b }
 function nothing() { return }
 function withDefault(a, b = 10) { return a + b }
 function typed(a: int) { return a * 2 }
+function typedDefault(a: int, b: int = 5) { return a + b }
+function twoDefaults(a, b = 10, c = 100) { return a + b + c }
 function vararg(...) { return vargv.len() }
 function two(a, _b) { return a }
 function depth(n) { return n == 0 ? 0 : 1 + depth(n - 1) }
@@ -62,6 +64,12 @@ show("default param, all passed", function() { let r = withDefault(1, 2); return
 show("default param, one missing", function() { let r = withDefault(1); return r })
 show("typed param", function() { let r = typed(4); return r })
 show("typed param, wrong type", function() { let r = typed("x"); return r })
+show("typed param with a default, missing", function() { let r = typedDefault(1); return r })
+show("typed param with a default, wrong type", function() { let r = typedDefault(1, "x"); return r })
+show("typed param with a default, first wrong", function() { let r = typedDefault("x"); return r })
+show("typed params with a default, both wrong", function() { let r = typedDefault("x", "y"); return r })
+show("two defaults, both missing", function() { let r = twoDefaults(1); return r })
+show("two defaults, no argument", function() { let r = twoDefaults(); return r })
 show("vararg", function() { let r = vararg(1, 2, 3); return r })
 show("too few arguments", function() { let r = two(1); return r })
 show("too many arguments", function() { let r = add(1, 2, 3); return r })
@@ -105,6 +113,10 @@ show("native dropped during the call", function() {
   let r = holder.f(dropF(holder))
   return $"{r} {holder.f}"
 })
+// A new thread starts with room for 4 calls, so these calls grow both stacks: nativeFirst on a native call, depth on a script call
+function nativeFirst(n) { return n == 0 ? 0 : type(n).len() + nativeFirst(n - 1) }
+show("calls that meet full stacks in a new thread",
+  @() [newthread(@() nativeFirst(40)).call(), newthread(@() depth(40)).call()])
 show("under a debug hook", function() {
   local calls = 0
   local returns = 0

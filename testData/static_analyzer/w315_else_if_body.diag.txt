@@ -1,0 +1,18 @@
+WARNING: w315 (invalid-indentation) Invalid indentation. Pay attention to lines 5 and 7.
+testData/static_analyzer/w315_else_if_body.nut:7:6
+
+  else if (b)
+      println(2) //warning:invalid-indentation
+      ^---------
+}
+
+
+WARNING: w315 (invalid-indentation) Invalid indentation. Pay attention to lines 12 and 14.
+testData/static_analyzer/w315_else_if_body.nut:14:4
+
+  else if (b)
+    println(2) //warning:invalid-indentation
+    ^---------
+}
+
+

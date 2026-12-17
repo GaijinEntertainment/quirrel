@@ -7,4 +7,4 @@ println("asFloat.tointeger() =", asFloat.tointeger())          // rounded down t
 // comparing an int to a float promotes the int through the same lossy cast
 println("shellCount == asFloat =", shellCount == asFloat)
 
-println("getbuildinfo().floatsize =", getbuildinfo().floatsize)     // 4: this build's float is single precision
+println("getbuildinfo().floatsize =", getbuildinfo().floatsize)

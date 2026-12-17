@@ -1,0 +1,36 @@
+WARNING: w248 (access-potentially-nulled) 'expression' can be null, but is used as a container without checking.
+testData/static_analyzer/w248_nested_exit.nut:28:9
+
+  }
+  return v.y
+         ^
+}
+
+
+WARNING: w248 (access-potentially-nulled) 'expression' can be null, but is used as a container without checking.
+testData/static_analyzer/w248_nested_exit.nut:39:9
+
+  }
+  return v.y
+         ^
+}
+
+
+WARNING: w248 (access-potentially-nulled) 'expression' can be null, but is used as a container without checking.
+testData/static_analyzer/w248_nested_exit.nut:51:9
+
+  }
+  return v.y
+         ^
+}
+
+
+WARNING: w248 (access-potentially-nulled) 'expression' can be null, but is used as a container without checking.
+testData/static_analyzer/w248_nested_exit.nut:84:9
+
+  }
+  return v.y
+         ^
+}
+
+

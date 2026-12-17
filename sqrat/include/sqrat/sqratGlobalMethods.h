@@ -50,8 +50,8 @@ public:
 
     Callable *method;
     sq_getuserdata(vm, -1, (SQUserPointer *)&method, NULL);
-    auto vars = vargs::make_vars<Args...>(vm, startIdx);
-    vargs::apply(*method, vars);
+    vargs::ArgPack<Args...> args(vm, startIdx);
+    args.call(*method);
     return 0;
   }
 };
@@ -68,8 +68,8 @@ public:
 
     Callable *method;
     sq_getuserdata(vm, -1, (SQUserPointer *)&method, NULL);
-    auto vars = vargs::make_vars<Args...>(vm, startIdx);
-    PushVar(vm, vargs::apply(*method, vars));
+    vargs::ArgPack<Args...> args(vm, startIdx);
+    PushVar(vm, args.call(*method));
     return 1;
   }
 };

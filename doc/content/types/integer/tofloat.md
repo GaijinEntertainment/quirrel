@@ -8,18 +8,11 @@ Converts the integer to a float.
 
 The nearest `float` to the integer's value.
 
-## Errors
-
-Nothing throws here, but the conversion is lossy: `SQFloat` is a 32-bit
-`float` in this build, while `SQInteger` is 64-bit, so an integer needs no
-more than about 7 significant decimal digits before `tofloat()` cannot
-represent it exactly any more. `9007199254740993` (2^53 + 1) round-trips
-through a `double` in most languages but not through this 32-bit `float`:
-`tofloat()` rounds it to the nearest representable value, and converting that
-back with [`tointeger`](sym:types.Float.tointeger) does not reproduce the
-original integer.
-
 ## Notes
+
+Passing an argument raises an error. Single-precision floats represent every
+integer through 2^24 exactly. `16777217` (2^24 + 1) rounds to `16777216.0`.
+Converting it back with [`tointeger`](sym:types.Float.tointeger) gives `16777216`.
 
 Takes no arguments. See [`types.Float.tofloat`](sym:types.Float.tofloat),
 which is the identity conversion and does not round.

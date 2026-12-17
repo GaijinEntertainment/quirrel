@@ -1,0 +1,27 @@
+WARNING: w216 (same-operands) Left and right operands of '-=' operator are the same.
+testData/static_analyzer/w216_compound_assign.nut:3:2
+
+function update(z) {
+  z.v -= z.v
+  ^---------
+  z.v /= z.v
+
+
+WARNING: w216 (same-operands) Left and right operands of '/=' operator are the same.
+testData/static_analyzer/w216_compound_assign.nut:4:2
+
+  z.v -= z.v
+  z.v /= z.v
+  ^---------
+  z.v %= z.v
+
+
+WARNING: w216 (same-operands) Left and right operands of '%=' operator are the same.
+testData/static_analyzer/w216_compound_assign.nut:5:2
+
+  z.v /= z.v
+  z.v %= z.v
+  ^---------
+  // these must NOT warn:
+
+

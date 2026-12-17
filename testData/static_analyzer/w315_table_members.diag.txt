@@ -1,0 +1,27 @@
+WARNING: w315 (invalid-indentation) Invalid indentation. Pay attention to lines 16 and 18.
+testData/static_analyzer/w315_table_members.nut:18:5
+
+      : "y"
+     additionalInfo = a ? "" : "z" //warning:invalid-indentation
+     ^-------------
+    even = idx % 2 == 0 //warning:invalid-indentation
+
+
+WARNING: w315 (invalid-indentation) Invalid indentation. Pay attention to lines 18 and 19.
+testData/static_analyzer/w315_table_members.nut:19:4
+
+     additionalInfo = a ? "" : "z" //warning:invalid-indentation
+    even = idx % 2 == 0 //warning:invalid-indentation
+    ^---
+  }
+
+
+WARNING: w315 (invalid-indentation) Invalid indentation. Pay attention to lines 27 and 28.
+testData/static_analyzer/w315_table_members.nut:28:6
+
+    x = 1, y = 2
+      z = 3 //warning:invalid-indentation
+      ^
+  }
+
+

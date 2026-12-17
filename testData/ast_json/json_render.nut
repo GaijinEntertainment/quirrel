@@ -104,15 +104,6 @@ function classify(v) {
   return (typeof v == "string") && ("text" in tbl) && !(v instanceof Base)
 }
 
-async function scaled(v) {
-  return scale(v) * SHARED
-}
-
-async function later(v) {
-  return await scaled(v)
-}
-
 let g = gen()
-later(1)
 println(pick(1).len(), Child(2).get(), Color.GREEN, scale(2), sum(1, 2, 3), spread(tbl, [1, 2]),
   loops(3), bump(1), resume g, classify("text"), patterns([], {head = "h"}))

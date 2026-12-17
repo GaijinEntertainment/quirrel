@@ -1,0 +1,9 @@
+a built instance: THROW Vec instance is constructed already
+an instance of another class: THROW wrong type (Vec expected, got Counter)
+a custom constructor on a built instance: THROW NativeVec instance is constructed already
+base constructor of a script subclass: 11
+the default constructor on a built instance: THROW Handle instance is constructed already
+a constructor of the binding on a built instance: THROW CustomCtor instance is constructed already
+a constructor of the binding: 4
+a void method of an unconstructed instance: THROW unconstructed Counter instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)
+a base constructor on an instance of a native derived class: THROW wrong type (Vec expected, got Vec3)

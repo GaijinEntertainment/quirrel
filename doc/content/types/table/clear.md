@@ -10,7 +10,7 @@ The table itself, now empty.
 
 ## Errors
 
-Throws `Cannot modify immutable object` when the table was frozen with
+Throws `trying to modify immutable 'table'` when the table was frozen with
 `freeze()`.
 
 ## Notes

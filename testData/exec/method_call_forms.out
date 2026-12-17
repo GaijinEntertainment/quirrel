@@ -1,0 +1,30 @@
+sh.$len() -> 3
+sh.len() -> slot
+s.$len() -> 3
+t.$foo() -> ERROR: the index 'foo' (type='string') does not exist
+t.$len?() -> 0
+t.$foo?() -> null
+sh.f?() -> 7
+t.f?() -> null
+sh[k]?() -> 7
+t[k]?() -> null
+s.len?() -> 3
+n?.f?() -> null
+n?.$len() -> null
+C().$len?() -> null
+C().foo?() -> meta foo
+Fails().foo?() -> ERROR: Error in '_get' metamethod: boom
+Misses().foo?() -> null
+forbid 0: ERROR: the index 'len' (type='string') does not exist
+forbid 1: 0
+forbid 2: slot
+forbid 3: 3
+forbid 4: 7
+forbid 5: 7
+forbid 6: null
+forbid 7: 7
+forbid 8: 2
+forbid 9: meta foo
+forbid 10: ERROR: the index 'foo' (type='string') does not exist
+this of local o[key]?(): who
+this of local o[key]() under forbid: who

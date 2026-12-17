@@ -1,0 +1,88 @@
+WARNING: w288 (param-count) Function 'fact' (2 parameters) is called with the wrong number of arguments (1).
+testData/static_analyzer/w288_recursive.nut:2:24
+
+function fact(n, acc) {
+  return n <= 1 ? acc : fact(n - 1)
+                        ^----------
+}
+
+
+HINT: h314 (see-other) You can find the function here.
+testData/static_analyzer/w288_recursive.nut:1:0
+
+function fact(n, acc) {
+^
+  return n <= 1 ? acc : fact(n - 1)
+
+
+WARNING: w288 (param-count) Function 'deep' (1 parameter) is called with the wrong number of arguments (0).
+testData/static_analyzer/w288_recursive.nut:11:19
+
+  let deep = function deep(k) {
+    return k > 0 ? deep() : 0
+                   ^-----
+  }
+
+
+HINT: h314 (see-other) You can find the function here.
+testData/static_analyzer/w288_recursive.nut:10:13
+
+function nested(n) {
+  let deep = function deep(k) {
+             ^
+    return k > 0 ? deep() : 0
+
+
+WARNING: w288 (param-count) Function 'varargs' (1 or more parameters) is called with the wrong number of arguments (0).
+testData/static_analyzer/w288_recursive.nut:17:43
+
+function varargs(a, ...) {
+  return a > 0 ? varargs(a - 1, 1, 2, 3) : varargs()
+                                           ^--------
+}
+
+
+HINT: h314 (see-other) You can find the function here.
+testData/static_analyzer/w288_recursive.nut:16:0
+
+function varargs(a, ...) {
+^
+  return a > 0 ? varargs(a - 1, 1, 2, 3) : varargs()
+
+
+WARNING: w289 (param-pos) The function parameter 'a' seems to be in the wrong position.
+testData/static_analyzer/w288_recursive.nut:35:17
+
+function useSwap(a, b) {
+  return swap(b, a)
+                 ^
+}
+
+
+WARNING: w289 (param-pos) The function parameter 'b' seems to be in the wrong position.
+testData/static_analyzer/w288_recursive.nut:35:14
+
+function useSwap(a, b) {
+  return swap(b, a)
+              ^
+}
+
+
+WARNING: w288 (param-count) Function 'down' (1 parameter) is called with the wrong number of arguments (0).
+testData/static_analyzer/w288_recursive.nut:40:19
+
+  function down(n) {
+    return n > 0 ? down() : 0
+                   ^-----
+  }
+
+
+HINT: h314 (see-other) You can find the function here.
+testData/static_analyzer/w288_recursive.nut:39:2
+
+class Counter {
+  function down(n) {
+  ^
+    return n > 0 ? down() : 0
+
+

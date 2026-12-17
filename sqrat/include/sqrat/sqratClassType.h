@@ -47,8 +47,8 @@ struct TypeTagBase {
     const char* className = nullptr; // set once during first registration
     bool hasDerived = false;
 
-    // Validates that a type tag pointer is a Sqrat TypeTag.
-    // Entries are added at registration and never removed (safe to read after init).
+    // Tells a Sqrat TypeTag from a tag of another library, for code that reads the tag of a class
+    // it does not know. Entries are added at registration and never removed.
     static hash_set<TypeTagBase*>& allTypeTags() {
         static hash_set<TypeTagBase*> s; //-V1096
         return s;
@@ -69,7 +69,13 @@ template<class C> TypeTag<C> TypeTag<C>::instance;
 
 // Per-VM, per-type class data. Stored as userpointer in the VM registry.
 // Only accessed on cold paths (Push, class registration, instance tracking).
-template<class C> using InstancesMap = class_hash_map<C*, HSQOBJECT>;
+// owned: Sqrat deletes the object on release. Not told by the release hook: the linker may give the
+// owned and the borrowed hook one address when deleting the object does nothing.
+struct InstanceEntry {
+    HSQOBJECT obj;
+    bool owned;
+};
+using InstancesMap = class_hash_map<void*, InstanceEntry>;
 
 template<class C>
 struct ClassData {
@@ -78,7 +84,7 @@ struct ClassData {
     HSQOBJECT setTable;
     COPYFUNC copyFunc = nullptr;
     string className;
-    InstancesMap<C>* instances = nullptr;
+    InstancesMap* instances = nullptr;
 
     // Static class name, set once during first registration. Same for all VMs.
     static string staticClassName;
@@ -131,9 +137,7 @@ struct SqratCleanup {
         sq_getregistrytableobj(vm, &registry);
 
         HSQOBJECT sentinelKey;
-        sq_resetobject(&sentinelKey);
-        sentinelKey._type = OT_USERPOINTER;
-        sentinelKey._unVal.pUserPointer = key();
+        sq_obj_setuserpointer(sentinelKey, key());
 
         HSQOBJECT result;
         if (SQ_SUCCEEDED(sq_obj_get(vm, &registry, &sentinelKey, &result, true))) {
@@ -169,6 +173,15 @@ inline SQUserPointer CastToTarget(SQUserPointer ptr, TypeTagBase* actual, TypeTa
 }
 
 
+// The release hook of a detached instance: C++ freed its native object, so nothing is left to release
+inline SQInteger DetachedHook(HSQUIRRELVM, SQUserPointer, SQInteger) {
+    // NoObjectError compares this address: the read of an own static keeps ICF from folding it
+    static volatile char unique;
+    (void)unique;
+    return 0;
+}
+
+
 // Internal helper class for managing classes
 template<class C>
 class ClassType {
@@ -181,15 +194,13 @@ public:
         sq_getregistrytableobj(vm, &registry);
 
         HSQOBJECT key;
-        sq_resetobject(&key);
-        key._type = OT_USERPOINTER;
-        key._unVal.pUserPointer = TypeTag<C>::get();
+        sq_obj_setuserpointer(key, TypeTag<C>::get());
 
         HSQOBJECT result;
         if (SQ_FAILED(sq_obj_get(vm, &registry, &key, &result, true)))
             return nullptr;
 
-        ClassData<C> *ret = static_cast<ClassData<C>*>(result._unVal.pUserPointer);
+        ClassData<C> *ret = static_cast<ClassData<C>*>(sq_obj_userpointer(result));
         sq_poptop(vm);
         return ret;
     }
@@ -214,24 +225,15 @@ public:
         return cd->copyFunc; //-V522
     }
 
-    // Type checks using static TypeTag -- zero registry lookups
     static bool IsObjectOfClass(const HSQOBJECT *obj) {
-        TypeTagBase* actualTag = nullptr;
-        if (SQ_FAILED(sq_getobjtypetag(obj, (SQUserPointer*)&actualTag)))
-            return false;
-        if (!TypeTagBase::isSqratTypeTag(actualTag))
-            return false;
-        for (TypeTagBase* t = actualTag; t; t = t->base)
-            if (t == TypeTag<C>::get())
-                return true;
-        return false;
+        return IsClassInstance(*obj);
     }
 
     // Release hooks.
     // During sq_close's GC chain walk, vm can be nullptr (_root_vm is already
     // nulled) and ClassData is already deleted, so map erase is skipped.
 
-    // Owned: Sqrat created this object, delete it on GC.
+    // Owned: Sqrat created this object, delete it on release.
     static SQInteger ReleaseOwned(HSQUIRRELVM vm, SQUserPointer ptr, SQInteger) {
         if (vm) {
             ClassData<C>* cd = getClassData(vm);
@@ -242,7 +244,7 @@ public:
         return 0;
     }
 
-    // Borrowed: C++ owns this object, just remove from map on GC.
+    // Borrowed: C++ owns this object, just remove from map on release.
     static SQInteger ReleaseBorrowed(HSQUIRRELVM vm, SQUserPointer ptr, SQInteger) {
         if (vm) {
             ClassData<C>* cd = getClassData(vm);
@@ -254,7 +256,7 @@ public:
 
     // Inline: object lives inside SQInstance memory, just destruct.
     static SQInteger DestructInline(HSQUIRRELVM, SQUserPointer ptr, SQInteger) {
-        static_cast<C*>(ptr)->~C();
+        SQRAT_STD::destroy_at(static_cast<C*>(ptr));
         return 0;
     }
 
@@ -275,12 +277,12 @@ public:
         // Dedup: if this pointer is already known (owned or borrowed),
         // return the existing Quirrel instance. Prevents creating a
         // borrowed duplicate of an owned instance (which would dangle
-        // after GC deletes the owned original).
+        // after the release of the owned original deletes it).
         if (!cd->instances)
-            cd->instances = new InstancesMap<C>();
+            cd->instances = new InstancesMap();
         auto it = cd->instances->find(ptr);
         if (it != cd->instances->end()) {
-            sq_pushobject(vm, it->second);
+            sq_pushobject(vm, it->second.obj);
             return true;
         }
 
@@ -293,7 +295,9 @@ public:
         sq_remove(vm, -2);
         SQRAT_VERIFY(SQ_SUCCEEDED(sq_setinstanceup(vm, -1, ptr)));
         sq_setreleasehook(vm, -1, &ReleaseBorrowed);
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm, -1, &(*cd->instances)[ptr])));
+        InstanceEntry &entry = (*cd->instances)[ptr];
+        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm, -1, &entry.obj)));
+        entry.owned = false;
         return true;
     }
 
@@ -311,40 +315,24 @@ public:
         }
         sq_remove(vm, -2);
 
-        SQRESULT result = cd->copyFunc(vm, -1, &value);
-        SQRAT_UNUSED(result);
+        [[maybe_unused]] SQRESULT result = cd->copyFunc(vm, -1, &value);
         SQRAT_ASSERT(SQ_SUCCEEDED(result));
         return true;
     }
 
-    // Hot path: zero registry lookups. Uses static TypeTag for type checking.
     static C* GetInstance(HSQUIRRELVM vm, SQInteger idx, bool nullAllowed = false) {
-        if (nullAllowed && sq_gettype(vm, idx) == OT_NULL)
+        HSQOBJECT o;
+        sq_getstackobj(vm, idx, &o);
+        if (nullAllowed && sq_type(o) == OT_NULL)
             return nullptr;
 
-        C* ptr = nullptr;
-        // TypeTag<C>::get() is a static address -- no registry lookup needed
-        if (SQ_FAILED(sq_getinstanceup(vm, idx, (SQUserPointer*)&ptr, TypeTag<C>::get()))) {
-            SQRAT_ASSERTF(0, FormatTypeError(vm, idx, ClassName().c_str()).c_str());
-            return nullptr;
-        }
-
+        C* ptr = GetInstanceFromObj(o);
         if (!ptr) {
-            SQRAT_ASSERTF(0, "got unconstructed native class (call Parent.constructor.call(this) in the constructor of Quirrel classes that extend native classes)");
-            return nullptr;
+            // The VM error is for natives that return SQ_ERROR on null
+            string msg = InstanceError(vm, idx);
+            SQRAT_ASSERTF(0, msg.c_str());
+            sq_throwerror(vm, msg.c_str());
         }
-
-        // Cast if actual type differs from requested type (inheritance).
-        // Skip entirely for leaf types (no derived classes) -- the common case.
-        if (TypeTag<C>::get()->hasDerived) {
-            TypeTagBase* actualTag = nullptr;
-            sq_gettypetag(vm, idx, (SQUserPointer*)&actualTag);
-            if (actualTag != TypeTag<C>::get()) {
-                ptr = static_cast<C*>(CastToTarget(ptr, actualTag, TypeTag<C>::get()));
-                SQRAT_ASSERT(ptr); // TypeTag chain must be consistent with SQClass chain
-            }
-        }
-
         return ptr;
     }
 
@@ -352,7 +340,7 @@ public:
     // Stackless instance extraction from HSQOBJECT.
     // Returns nullptr on null/failure (no asserts -- callers report errors).
     static C* GetInstanceFromObj(const HSQOBJECT &o) {
-        if (o._type == OT_NULL)
+        if (sq_type(o) == OT_NULL)
             return nullptr;
 
         SQUserPointer ptr = nullptr;
@@ -360,7 +348,7 @@ public:
             return nullptr;
 
         if (!ptr)
-            return nullptr;  // unconstructed instance
+            return nullptr;  // no native object
 
         if (TypeTag<C>::get()->hasDerived) {
             TypeTagBase *actualTag = nullptr;
@@ -377,12 +365,21 @@ public:
 
     static void SetManagedInstance(HSQUIRRELVM vm, SQInteger idx, C* ptr) {
         sq_setinstanceup(vm, idx, ptr);
+        sq_setreleasehook(vm, idx, &ReleaseOwned);
+        if (!ptr)
+            return;
+        HSQOBJECT self;
+        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm, idx, &self)));
         ClassData<C>* cd = getClassData(vm);
         SQRAT_ASSERT(cd);
         if (!cd->instances) //-V522
-            cd->instances = new InstancesMap<C>();
-        sq_setreleasehook(vm, idx, &ReleaseOwned);
-        SQRAT_VERIFY(SQ_SUCCEEDED(sq_getstackobj(vm, idx, &(*cd->instances)[ptr]))); //-V522
+            cd->instances = new InstancesMap();
+        auto it = cd->instances->find(ptr); //-V522
+        if (it != cd->instances->end() && sq_obj_refcounted(it->second.obj) != sq_obj_refcounted(self)) {
+            SQRAT_ASSERT(!it->second.owned);
+            DetachObject(vm, it->second.obj);
+        }
+        (*cd->instances)[ptr] = {self, true};
     }
 
 
@@ -391,10 +388,10 @@ public:
     // Inline path: DestructInline hook, no map. Heap path: ReleaseOwned hook, map.
     static C* AllocInstanceData(HSQUIRRELVM vm, SQInteger idx) {
         if constexpr (sizeof(C) <= 256 && alignof(C) <= SQ_ALIGNMENT) {
-            C* ptr = nullptr;
-            sq_getinstanceup(vm, idx, (SQUserPointer*)&ptr, nullptr);
+            C* ptr = static_cast<C*>(sq_getinlineuserdata(vm, idx));
             if (ptr) {
-                new (ptr) C();
+                Sqrat::construct_at(ptr);
+                sq_setinstanceup(vm, idx, ptr);
                 sq_setreleasehook(vm, idx, &DestructInline);
                 return ptr;
             }
@@ -405,19 +402,83 @@ public:
     }
 
 
+    // An instance of C or of a class derived from C (also a script class: it inherits the type tag)
+    // that has its native object
     static bool IsClassInstance(const HSQOBJECT &ho) {
-        SQObjectType type = sq_type(ho);
-        if (type != OT_INSTANCE)
-            return false;
-        TypeTagBase* actualTag = nullptr;
-        if (SQ_FAILED(sq_getobjtypetag(&ho, (SQUserPointer*)&actualTag)))
-            return false;
-        if (!TypeTagBase::isSqratTypeTag(actualTag))
-            return false;
-        for (TypeTagBase* t = actualTag; t; t = t->base)
-            if (t == TypeTag<C>::get())
-                return true;
-        return false;
+        SQUserPointer ptr = nullptr;
+        return sq_type(ho) == OT_INSTANCE && SQ_SUCCEEDED(sq_obj_getinstanceup(&ho, &ptr, TypeTag<C>::get())) && ptr;
+    }
+
+    // An instance of C or of a class derived from C that has no native object: its constructor did
+    // not run, or it is detached
+    static bool HasNoObject(HSQUIRRELVM vm, SQInteger idx) {
+        HSQOBJECT o;
+        sq_getstackobj(vm, idx, &o);
+        SQUserPointer ptr = nullptr;
+        return sq_type(o) == OT_INSTANCE && SQ_SUCCEEDED(sq_obj_getinstanceup(&o, &ptr, TypeTag<C>::get())) && !ptr;
+    }
+
+    // An instance with no native object whose native class is C itself (a script subclass has the
+    // type tag of C), so a constructor of C can make the object. Not an instance of a native class
+    // derived from C: its methods need an object of that class.
+    static bool CanConstruct(HSQUIRRELVM vm, SQInteger idx) {
+        HSQOBJECT o;
+        sq_getstackobj(vm, idx, &o);
+        SQUserPointer tag = nullptr;
+        return HasNoObject(vm, idx) && SQ_SUCCEEDED(sq_getobjtypetag(&o, &tag)) && tag == TypeTag<C>::get();
+    }
+
+    // Empty unless the value at idx is an instance of C with no native object
+    static string NoObjectError(HSQUIRRELVM vm, SQInteger idx) {
+        if (!HasNoObject(vm, idx))
+            return string();
+        if (sq_getreleasehook(vm, idx) == &DetachedHook)
+            return string("detached ") + ClassName() + " instance: its native object was freed";
+        return string("unconstructed ") + ClassName() +
+            " instance (call Parent.constructor.call(this) in the constructor of a Quirrel class that extends a native class)";
+    }
+
+    static string InstanceError(HSQUIRRELVM vm, SQInteger idx) {
+        string err = NoObjectError(vm, idx);
+        return err.empty() ? FormatTypeError(vm, idx, ClassName().c_str()) : err;
+    }
+
+    // For a constructor whose this is not an instance of C with no native object
+    static SQInteger ThrowCannotConstruct(HSQUIRRELVM vm, SQInteger idx) {
+        if (IsClassInstance(vm, idx))
+            return sqstd_throwerrorf(vm, "%s instance is constructed already", ClassName().c_str());
+        return sq_throwerror(vm, FormatTypeError(vm, idx, ClassName().c_str()).c_str());
+    }
+
+    // For C++ code that frees an object a script may still hold: the instance stays, and each use
+    // that needs the native object raises an error. Call it on the thread that runs vm.
+    static void Detach(HSQUIRRELVM vm, C* ptr) {
+        ClassData<C>* cd = getClassData(vm);
+        if (!cd || !cd->instances)
+            return;
+        auto it = cd->instances->find(ptr);
+        if (it == cd->instances->end())
+            return;
+        SQRAT_ASSERTF(!it->second.owned, "%s: Detach of an object that a script owns", ClassName().c_str());
+        if (!it->second.owned) {
+            DetachObject(vm, it->second.obj);
+            cd->instances->erase(it);
+        }
+    }
+
+    // Detach of every borrowed instance of C, for a C++ pool that is freed at once
+    static void DetachAll(HSQUIRRELVM vm) {
+        ClassData<C>* cd = getClassData(vm);
+        if (!cd || !cd->instances)
+            return;
+        for (auto it = cd->instances->begin(); it != cd->instances->end();) {
+            if (it->second.owned) {
+                ++it;
+                continue;
+            }
+            DetachObject(vm, it->second.obj);
+            it = cd->instances->erase(it);
+        }
     }
 
     static bool IsClassInstance(HSQUIRRELVM vm, SQInteger idx) {
@@ -430,7 +491,7 @@ public:
         HSQOBJECT ho;
         sq_getstackobj(vm, 1, &ho);
         char buf[256];
-        int l = snprintf(buf, sizeof(buf), "%s (%p)", ClassName().c_str(), ho._unVal.pInstance);
+        int l = snprintf(buf, sizeof(buf), "%s (%p)", ClassName().c_str(), (void *)sq_obj_refcounted(ho));
         if (l >= (int)sizeof(buf))
             l = (int)sizeof(buf) - 1;
         sq_pushstring(vm, buf, l);
@@ -445,6 +506,14 @@ public:
         sq_pushuserpointer(vm, cd);
         sq_rawset(vm, -3);
         sq_pop(vm, 1);
+    }
+
+private:
+    static void DetachObject(HSQUIRRELVM vm, const HSQOBJECT &obj) {
+        sq_pushobject(vm, obj);
+        sq_setreleasehook(vm, -1, &DetachedHook);
+        sq_setinstanceup(vm, -1, nullptr);
+        sq_poptop(vm);
     }
 };
 

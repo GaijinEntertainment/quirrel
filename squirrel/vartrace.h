@@ -4,8 +4,6 @@
 #include <squirrel.h>
 #include "squtils.h"
 
-#define VAR_TRACE_SAVE_VALUES 0
-
 #define VAR_TRACE_CALLSTACK_DEPTH 4
 #define VAR_TRACE_HISTORY_SIZE 4
 #define STACK_NOT_INITIALIZED (-2)
@@ -22,11 +20,6 @@ struct VarTrace
   struct HistoryRecord
   {
     VarStackRecord stack[VAR_TRACE_CALLSTACK_DEPTH];
-#if VAR_TRACE_SAVE_VALUES != 0
-    int count;
-    char val[31];
-    char flags;
-#endif
   };
 
   int pos;
@@ -43,24 +36,27 @@ struct VarTrace
   {
     pos = 0;
     setCnt = 0;
-#if VAR_TRACE_SAVE_VALUES != 0
-    history[0].count = 0;
-#endif
     for (int i = 0; i < VAR_TRACE_HISTORY_SIZE; i++)
-    {
       history[i].stack[0].line = STACK_NOT_INITIALIZED;
-#if VAR_TRACE_SAVE_VALUES != 0
-      history[i].val[0] = 0;
-#endif
-    }
   }
 
-  void saveStack(const SQObject & value, const SQObject &vm);
-  void saveStack(const SQObject & value, HSQUIRRELVM vm);
-  void printStack(char * buf, int size);
+  bool IsBinaryEqual(const VarTrace &other) const
+  {
+    if (pos != other.pos || setCnt != other.setCnt)
+      return false;
+    for (int i = 0; i < VAR_TRACE_HISTORY_SIZE; ++i)
+      for (int j = 0; j < VAR_TRACE_CALLSTACK_DEPTH; ++j)
+      {
+        const auto &a = history[i].stack[j], &b = other.history[i].stack[j];
+        if (a.fileName != b.fileName || a.line != b.line)
+          return false;
+      }
+    return true;
+  }
 
-private:
-  bool isStacksEqual(int a, int b);
+  void saveStack(const SQObject &vm);
+  void saveStack(HSQUIRRELVM vm);
+  void printStack(char * buf, int size);
 };
 
 #if SQ_VAR_TRACE_ENABLED == 1
@@ -77,11 +73,11 @@ private:
 #define VT_REF(ptr) VT_COMMA &(ptr->varTrace)
 #define VT_RESIZE(x) varTrace.resize(x)
 #define VT_RESERVE(x) varTrace.reserve(x)
-#define VT_TRACE(x, val, vm) varTrace[x].saveStack(val, vm)
-#define VT_TRACE_SINGLE(ptr, val, vm) ptr->varTrace.saveStack(val, vm)
+#define VT_TRACE(x, vm) varTrace[x].saveStack(vm)
+#define VT_TRACE_SINGLE(ptr, vm) ptr->varTrace.saveStack(vm)
 #define VT_CLEAR_SINGLE(ptr) ptr->varTrace.clear()
-#define VT_INSERT(x, val, vm) { VarTrace tmp; varTrace.insert(x, tmp); VT_TRACE(x, val, vm); }
-#define VT_PUSHBACK(val, vm) { VarTrace tmp; varTrace.push_back(tmp); VT_TRACE(varTrace.size() - 1, val, vm); }
+#define VT_INSERT(x, vm) { VarTrace tmp; varTrace.insert(x, tmp); VT_TRACE(x, vm); }
+#define VT_PUSHBACK(vm) { VarTrace tmp; varTrace.push_back(tmp); VT_TRACE(varTrace.size() - 1, vm); }
 #define VT_POPBACK() varTrace.pop_back()
 #define VT_REMOVE(x) varTrace.remove(x)
 #define VT_CLONE_FROM_TO(from, to) to->varTrace.copy(from->varTrace)
@@ -104,11 +100,11 @@ typedef sqvector<VarTrace> SQVarTraceVec;
 #define VT_REF(ptr)
 #define VT_RESIZE(x)
 #define VT_RESERVE(x)
-#define VT_TRACE(x, val, vm)
-#define VT_TRACE_SINGLE(ptr, val, vm)
+#define VT_TRACE(x, vm)
+#define VT_TRACE_SINGLE(ptr, vm)
 #define VT_CLEAR_SINGLE(ptr)
-#define VT_INSERT(x, val, vm)
-#define VT_PUSHBACK(val, vm)
+#define VT_INSERT(x, vm)
+#define VT_PUSHBACK(vm)
 #define VT_POPBACK()
 #define VT_REMOVE(x)
 #define VT_CLONE_FROM_TO(from, to)

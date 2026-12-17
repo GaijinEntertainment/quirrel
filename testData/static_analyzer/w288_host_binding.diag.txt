@@ -1,0 +1,7 @@
+WARNING: w288 (param-count) Function 'getroottable' (0 parameters) is called with the wrong number of arguments (1).
+testData/static_analyzer/w288_host_binding.nut:4:9
+
+let _x = getroottable(1)
+         ^--------------
+
+

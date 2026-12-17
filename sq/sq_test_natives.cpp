@@ -21,9 +21,7 @@ struct TestNativeVec
 
 static SQInteger nativevec_ctor(HSQUIRRELVM vm)
 {
-  TestNativeVec *self = Sqrat::ClassType<TestNativeVec>::GetInstance(vm, 1);
-  if (!self)
-    return SQ_ERROR;
+  TestNativeVec *self = Sqrat::ClassType<TestNativeVec>::AllocInstanceData(vm, 1);
   memset(self, 0, sizeof(TestNativeVec));
   SQInteger top = sq_gettop(vm);
   if (top >= 2) { SQFloat f; sq_getfloat(vm, 2, &f); self->x = (float)f; }
@@ -99,6 +97,46 @@ static SQInteger test_identity_i64(SQInteger x)
   return x;
 }
 
+static SQInteger test_set_var_trace(HSQUIRRELVM vm)
+{
+  SQBool enable;
+  if (SQ_FAILED(sq_getbool(vm, 2, &enable)))
+    return SQ_ERROR;
+  sq_enablevartrace(vm, enable);
+  sq_pushbool(vm, sq_isvartracesupported());
+  return 1;
+}
+
+static SQInteger test_table_newslot(HSQUIRRELVM vm)
+{
+  const SQObjectPtr &self = stack_get(vm, 2);
+  if (self._flags & SQOBJ_FLAG_IMMUTABLE)
+    return sq_throwerror(vm, "trying to modify immutable 'table'");
+  const bool created = _table(self)->NewSlot(stack_get(vm, 3), stack_get(vm, 4));
+  sq_pushbool(vm, created);
+  return 1;
+}
+
+static bool table_key_is_borrowed(const Sqrat::Object &table, const Sqrat::Object &key)
+{
+  HSQOBJECT copy;
+  const auto refs = sq_getvmrefcount(key.GetVM(), &key.GetObject());
+  return sq_obj_getkeys(&table.GetObject(), &copy, 1) == 1 && sq_getvmrefcount(key.GetVM(), &key.GetObject()) == refs;
+}
+
+static Sqrat::Object table_keys(const Sqrat::Object &obj, SQInteger capacity)
+{
+  constexpr SQInteger maxKeys = 64;
+  HSQOBJECT keys[maxKeys];
+  SQInteger count = sq_obj_getkeys(&obj.GetObject(), keys, capacity < maxKeys ? capacity : maxKeys);
+  if (count < 0)
+    return Sqrat::Object(obj.GetVM());
+  Sqrat::Array result(obj.GetVM(), count);
+  for (SQInteger i = 0; i < count; i++)
+    result.SetValue(i, Sqrat::Object(keys[i], obj.GetVM()));
+  return result;
+}
+
 } // namespace
 
 
@@ -144,5 +182,9 @@ void register_test_natives(SqModules *module_mgr)
   exports.Func("identity_i64", test_identity_i64);
   exports.SquirrelFunc("takes_four_args", test_arg_count, 5, ".....");
   exports.SquirrelFunc("takes_five_args", test_arg_count, 6, "......");
+  exports.SquirrelFuncDeclString(test_set_var_trace, "set_var_trace(enable: bool): bool");
+  exports.SquirrelFuncDeclString(test_table_newslot, "table_newslot(t: table, key: int, value: int): bool");
+  exports.Func("table_keys", table_keys);
+  exports.Func("table_key_is_borrowed", table_key_is_borrowed);
   module_mgr->addNativeModule("test.native", exports);
 }

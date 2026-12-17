@@ -22,6 +22,6 @@ testData/static_analyzer/w212.nut:35:9
   print("2")
 else if (x == 1) // OK
          ^-----
-    print("3");;;
+  print("3");;;
 
 

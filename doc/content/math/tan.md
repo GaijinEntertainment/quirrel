@@ -15,10 +15,9 @@ The tangent of `x`, always as a float.
 ## Notes
 
 Near an odd multiple of `PI/2` the tangent has a vertical asymptote. Quirrel
-does not throw there; it returns whatever the underlying C `tan` computes for
-the (inexact) argument, typically a very large finite number rather than an
-error. That magnitude depends on the float precision the build uses and is
-not the same across platforms, so do not print or compare it.
+returns the result of the C `tan` function for the rounded argument. This
+can be a very large finite number. Its value can vary across platforms,
+so avoid comparing it for equality.
 
 ## Example
 

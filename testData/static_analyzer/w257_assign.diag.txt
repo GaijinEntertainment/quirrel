@@ -1,0 +1,27 @@
+WARNING: w257 (duplicate-assigned-expr) Duplicate of the assigned expression.
+testData/static_analyzer/w257_assign.nut:5:8
+
+  t.x = ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 123
+  t.y = ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 123
+        ^----------------------------------------------------------
+}
+
+
+WARNING: w259 (similar-assigned-expr) Assigned expression is very similar to one of the previous ones.
+testData/static_analyzer/w257_assign.nut:10:9
+
+  t.x <- ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 123
+  t.y <- ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 124
+         ^----------------------------------------------------------
+}
+
+
+WARNING: w257 (duplicate-assigned-expr) Duplicate of the assigned expression.
+testData/static_analyzer/w257_assign.nut:17:6
+
+  x = ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 123
+  y = ::a + ::b + ::c + ::d - (::a + ::b + ::c + ::d) * ::x + 123
+      ^----------------------------------------------------------
+  return x + y
+
+

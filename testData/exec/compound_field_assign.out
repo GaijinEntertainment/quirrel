@@ -1,0 +1,28 @@
+instance int: 3
+instance float: 2.125
+int field += float: 3.5
+string field: a1b
+in a method: 10.5
+table int: 102147483649
+-0.0 -= 0 keeps the sign: -0
+result of the expression: 102147483650 102147483650
+right side first: 101
+type method name: 3
+_add on the value: 3
+_add that grows the table: 3
+_get and _set: 6
+native field: 8
+missing table key: error: the index 'b' (type='string') does not exist
+missing instance field: error: the index 'q' (type='string') does not exist
+frozen table: error: trying to modify immutable 'table'
+frozen instance: error: trying to modify immutable 'instance'
+frozen table, missing key: error: the index 'b' (type='string') does not exist
+frozen instance, missing field: error: the index 'q' (type='string') does not exist
+frozen instance with _get: error: trying to modify immutable 'instance'
+frozen table, failing op: error: arith op + between 'null' and 'integer'
+integer division by zero: error: integer division by zero
+null operand: error: arith op + between 'integer' and 'null'
+method as a value: error: arith op + between 'function' and 'integer'
+string -= int: error: arith op - between 'string' and 'integer'
+missing slot named like a type method: error: arith op + between 'function' and 'integer'
+the same with #forbid-implicit-type-methods: error: the index 'len' (type='string') does not exist

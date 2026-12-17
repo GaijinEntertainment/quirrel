@@ -388,22 +388,6 @@ try
 catch (e)
   fa1(718)
 
-class ApiError {}
-class NetError {}
-
-try {
-  throw ApiError()
-}
-catch (ApiError e) {
-  println("api")
-}
-catch (NetError e) {
-  println("net")
-}
-catch (e) {
-  println("other")
-}
-
 
 local w = getlocals()
 local res = []

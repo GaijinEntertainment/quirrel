@@ -1,0 +1,8 @@
+WARNING: w260 (named-like-must-return-result) Function 'getYieldInNested' has name like it should return a value, but not all control paths return a value.
+testData/static_analyzer/w260_generator.nut:17:0
+
+function getYieldInNested(arr) {
+^
+  let gen = function() {
+
+

@@ -30,6 +30,11 @@ exceeds the backtracking budget.
 
 ## Notes
 
+A repeated group reports the last iteration in which it participated.
+For example, `((a)?b)+` on `abb` captures the final `b` in group 1 and
+the first `a` in group 2. Skipping group 2 in the final iteration preserves
+its earlier capture.
+
 [subexpcount](sym:string.regexp.subexpcount) gives the length of the
 returned array in advance, once `str` matches: one for the whole match, plus
 one per capturing group. `(?:...)` groups are not capturing and add nothing

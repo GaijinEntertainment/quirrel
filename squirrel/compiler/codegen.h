@@ -44,6 +44,9 @@ class CodeGenVisitor : public Visitor {
     // This is somewhat implicit and should be redone.
     SQInteger _last_declared_var_pos = -1;
 
+    // The expression whose value is thrown away: a postfix ++ or -- there needs no copy of the old value
+    const Expr *_discardedExpr = nullptr;
+
     SQCompilationContext &_ctx;
 
 public:
@@ -92,10 +95,15 @@ private:
 
     void emitUnaryOp(SQOpcode op, UnExpr *arg);
     void emitSpreadInto(Expr *spread, SQUnsignedInteger elementsAfterSpread);
-    void emitAwait(UnExpr *arg);
     void emitDelete(UnExpr *argument);
     void emitSimpleBinaryOp(SQOpcode op, Expr *lhs, Expr *rhs, SQInteger op3 = 0);
     void emitShortCircuitLogicalOp(SQOpcode op, Expr *lhs, Expr *rhs);
+    // A jump taken when `cond` is `jumpIf`: && || ! become jumps on their operands, not values.
+    // `fold` lets a leaf fold like visitForFoldedValue; an operand of && || never folded,
+    // and a fold turns its runtime error into a compile error
+    void emitCondJump(Expr *cond, bool jumpIf, bool fold, ArenaVector<SQInteger> &jumps);
+    bool knownTruth(Expr *expr, bool fold, bool &truth);
+    void patchJumps(const ArenaVector<SQInteger> &jumps, SQInteger target);
     void emitCompoundArith(SQOpcode op, SQInteger opcode, Expr *lvalue, Expr *rvalue);
     void emitInlineConst(Expr *const_initializer);
     bool emitFoldedConst(Expr *expr);
@@ -109,9 +117,13 @@ private:
     void emitAssign(Expr *lvalue, Expr * rvalue);
     void emitFieldAssign(int isLiteralIndex);
 
-    bool CanBeTypeMethod(const char *key);
+    bool allowsImplicitTypeMethods() const;
+    bool CanBeTypeMethod(const char *key) const;
+    bool CanBeTypeMethod(const SQObjectPtr &name) const;
     bool CanBeTableTypeMethod(const char *key);
     bool canBeLiteral(AccessExpr *expr);
+    // The field of a target that GET_LITERAL and SET_LITERAL can serve, else nullptr
+    FieldAccessExpr *literalFieldTarget(Expr *target);
 
     void MoveIfCurrentTargetIsLocal();
 
@@ -132,14 +144,7 @@ private:
     unsigned inferExprTypeMaskImpl(Expr *expr);
     bool checkInferredType(Node *reportNode, Expr *expr, unsigned declaredMask);
 
-    struct ResolvedCallee {
-        bool known;       // true if statically resolvable
-        bool isAsync;     // valid only when known
-        bool isNative;    // resolved to a native closure -- can't tell sync vs Future-returning
-        bool isClassCtor; // callee is a class; result is a plain class instance, not a Future
-        unsigned resultMask;
-    };
-    ResolvedCallee resolveCallee(Expr *callee);
+    unsigned inferCalleeResultType(Expr *callee);
 
     bool isFreezeCall(Expr *node);
 

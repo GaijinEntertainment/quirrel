@@ -183,12 +183,6 @@ static bool compareLiterals(LiteralExpr *a, LiteralExpr *b) {
     return a->raw() == b->raw();
 }
 
-#ifdef _SQ64
-# define SQ_UINT_FMT PRIu64
-#else
-# define SQ_UINT_FMT PRIuPTR
-#endif // _SQ64
-
 bool CodeGenVisitor::CheckMemberUniqueness(ArenaVector<Expr *> &vec, Expr *obj) {
 
     if (obj->op() != TO_LITERAL && obj->op() != TO_ID) return true;
@@ -211,7 +205,7 @@ bool CodeGenVisitor::CheckMemberUniqueness(ArenaVector<Expr *> &vec, Expr *obj) 
                 }
                 else {
                     char b[32] = { 0 };
-                    snprintf(b, sizeof b, "%" SQ_UINT_FMT, a->raw());
+                    snprintf(b, sizeof b, "%" PRIu64, a->raw());
                     _ctx.throwError(obj, "duplicate key '%s'", b);
                 }
                 return false;
@@ -242,12 +236,8 @@ void CodeGenVisitor::EmitLoadConstFloat(SQFloat value, SQInteger target)
     if (target < 0) {
         target = _fs->PushTarget();
     }
-    if (sizeof(SQFloat) == sizeof(SQInt32)) {
-        _fs->AddInstruction(_OP_LOADFLOAT, target, *((SQInt32 *)&value));
-    }
-    else {
-        _fs->AddInstruction(_OP_LOAD, target, _fs->GetNumericConstant(value));
-    }
+    SQInstruction ins(_OP_LOADFLOAT, target, value);
+    _fs->AddInstruction(ins);
 }
 
 void CodeGenVisitor::ResolveBreaks(SQFuncState *funcstate, SQInteger ntoresolve)
@@ -320,23 +310,20 @@ void CodeGenVisitor::visitIfStatement(IfStatement *ifStmt) {
     addLineNumber(ifStmt);
     BEGIN_SCOPE();
 
-    visitForFoldedValue(ifStmt->condition());
-
-    _fs->AddInstruction(_OP_JZ, _fs->PopTarget());
-    SQInteger jnepos = _fs->GetCurrentPos();
+    ArenaVector<SQInteger> elseJumps(_arena);
+    emitCondJump(ifStmt->condition(), false, true, elseJumps);
 
     ifStmt->thenBranch()->visit(this);
-
-    SQInteger endifblock = _fs->GetCurrentPos();
 
     if (ifStmt->elseBranch()) {
         _fs->AddInstruction(_OP_JMP);
         SQInteger jmppos = _fs->GetCurrentPos();
+        patchJumps(elseJumps, _fs->GetCurrentPos() + 1);
         ifStmt->elseBranch()->visit(this);
         _fs->SetInstructionParam(jmppos, 1, _fs->GetCurrentPos() - jmppos);
     }
-
-    _fs->SetInstructionParam(jnepos, 1, endifblock - jnepos + (ifStmt->elseBranch() ? 1 : 0));
+    else
+        patchJumps(elseJumps, _fs->GetCurrentPos() + 1);
     END_SCOPE();
 }
 
@@ -346,14 +333,12 @@ void CodeGenVisitor::visitWhileStatement(WhileStatement *whileLoop) {
     BEGIN_SCOPE();
     {
         SQInteger jmppos = _fs->GetCurrentPos();
+        _fs->SnoozeOpt(); // the loop top is a jump target
 
-        visitForValue(whileLoop->condition());
+        ArenaVector<SQInteger> exitJumps(_arena);
+        emitCondJump(whileLoop->condition(), false, false, exitJumps);
 
         BEGIN_BREAKABLE_BLOCK();
-
-        _fs->AddInstruction(_OP_JZ, _fs->PopTarget());
-
-        SQInteger jzpos = _fs->GetCurrentPos();
 
         BEGIN_SCOPE();
 
@@ -362,7 +347,7 @@ void CodeGenVisitor::visitWhileStatement(WhileStatement *whileLoop) {
         END_SCOPE();
 
         _fs->AddInstruction(_OP_JMP, 0, jmppos - _fs->GetCurrentPos() - 1);
-        _fs->SetInstructionParam(jzpos, 1, _fs->GetCurrentPos() - jzpos);
+        patchJumps(exitJumps, _fs->GetCurrentPos() + 1);
 
         END_BREAKABLE_BLOCK(jmppos);
     }
@@ -375,6 +360,7 @@ void CodeGenVisitor::visitDoWhileStatement(DoWhileStatement *doWhileLoop) {
     BEGIN_SCOPE();
     {
         SQInteger jmptrg = _fs->GetCurrentPos();
+        _fs->SnoozeOpt(); // the loop top is a jump target
         BEGIN_BREAKABLE_BLOCK();
 
         BEGIN_SCOPE();
@@ -382,10 +368,9 @@ void CodeGenVisitor::visitDoWhileStatement(DoWhileStatement *doWhileLoop) {
         END_SCOPE();
 
         SQInteger continuetrg = _fs->GetCurrentPos();
-        visitForValue(doWhileLoop->condition());
-
-        _fs->AddInstruction(_OP_JZ, _fs->PopTarget(), 1);
-        _fs->AddInstruction(_OP_JMP, 0, jmptrg - _fs->GetCurrentPos() - 1);
+        ArenaVector<SQInteger> loopJumps(_arena);
+        emitCondJump(doWhileLoop->condition(), true, false, loopJumps);
+        patchJumps(loopJumps, jmptrg + 1);
         END_BREAKABLE_BLOCK(continuetrg);
 
     }
@@ -406,13 +391,11 @@ void CodeGenVisitor::visitForStatement(ForStatement *forLoop) {
     }
 
     _fs->SnoozeOpt();
-    SQInteger jzpos = -1;
+    ArenaVector<SQInteger> exitJumps(_arena);
 
     if (forLoop->condition()) {
         _fs->SnoozeOpt();
-        visitForValue(forLoop->condition());
-        _fs->AddInstruction(_OP_JZ, _fs->PopTarget());
-        jzpos = _fs->GetCurrentPos();
+        emitCondJump(forLoop->condition(), false, false, exitJumps);
     }
     SQInteger jmppos = _fs->GetCurrentPos();
 
@@ -420,6 +403,7 @@ void CodeGenVisitor::visitForStatement(ForStatement *forLoop) {
 
     if (forLoop->modifier()) {
         _fs->SnoozeOpt();
+        _discardedExpr = deparen(forLoop->modifier());
         visitForValue(forLoop->modifier());
         _fs->PopTarget();
     }
@@ -439,6 +423,7 @@ void CodeGenVisitor::visitForStatement(ForStatement *forLoop) {
     BEGIN_BREAKABLE_BLOCK();
     forLoop->body()->visit(this);
     SQInteger continuetrg = _fs->GetCurrentPos();
+    addLineNumber(forLoop);
     if (expsize > 0) {
         for (SQInteger i = 0; i < expsize; i++)
             _fs->AddInstruction(exp[i]);
@@ -446,15 +431,13 @@ void CodeGenVisitor::visitForStatement(ForStatement *forLoop) {
 
     if (forLoop->condition()) {
         _fs->SnoozeOpt();
-        visitForValue(forLoop->condition());
-        const int cmpPos = _fs->GetCurrentPos();
-        _fs->AddInstruction(_OP_JZ, _fs->PopTarget(), jmppos - cmpPos, 1);
-        if (cmpPos != _fs->GetCurrentPos()) // instruction was optimized
-          _fs->SetInstructionParam(_fs->GetCurrentPos(), 1, jmppos - cmpPos - 1);
+        ArenaVector<SQInteger> loopJumps(_arena);
+        emitCondJump(forLoop->condition(), true, false, loopJumps);
+        patchJumps(loopJumps, jmppos + 1);
     } else
         _fs->AddInstruction(_OP_JMP, 0, jmppos - _fs->GetCurrentPos() - 1, 0);
-    if (jzpos != -1) _fs->SetInstructionParam(jzpos, 1, _fs->GetCurrentPos() - jzpos);
     _fs->RestoreOpt();
+    patchJumps(exitJumps, _fs->GetCurrentPos() + 1);
 
     END_BREAKABLE_BLOCK(continuetrg);
 
@@ -583,85 +566,43 @@ void CodeGenVisitor::visitSwitchStatement(SwitchStatement *swtch) {
 void CodeGenVisitor::visitTryStatement(TryStatement *tryStmt) {
     addLineNumber(tryStmt);
 
-    ArenaVector<CatchClause> &clauses = tryStmt->catches();
-    const SQInteger n = (SQInteger)clauses.size();
-
-    if (_fs->_traps + n > 255)
+    if (_fs->_traps >= 255)
         _ctx.throwError(tryStmt, "too many active catch clauses: bytecode supports at most 255 simultaneously active traps per function");
 
-    for (SQInteger i = 0; i < n; ++i) {
-        if (!clauses[i].type) continue;
-        visitForValue(clauses[i].type);
-        _fs->AddInstruction(_OP_CHECK_TYPE, _fs->TopTarget(), _RT_CLASS);
-        _fs->PopTarget();
-    }
-
-    ArenaVector<SQInteger> trappos(_arena);
-    for (SQInteger i = 0; i < n; ++i) trappos.push_back(0);
-
-    // One trap per clause, pushed in reverse declaration order so clause 0 ends up on
-    // top of the VM trap stack and the unwinder matches it first. _OP_PUSHTRAP arg2 is
-    // the class slot, arg3 the has-type flag; the VM copies the class into the trap.
-    for (SQInteger i = n - 1; i >= 0; --i) {
-        CatchClause &c = clauses[i];
-        SQInteger classSlot = 0, hasType = 0;
-        if (c.type) {
-            visitForValue(c.type);
-            classSlot = _fs->TopTarget();
-            hasType = 1;
-        }
-        _fs->AddInstruction(_OP_PUSHTRAP, 0, 0, classSlot, hasType);
-        trappos[i] = _fs->GetCurrentPos();
-        if (c.type) _fs->PopTarget();
-        _fs->_traps++;
-    }
+    _fs->AddInstruction(_OP_PUSHTRAP, 0, 0);
+    _fs->_traps++;
 
     const bool continueTargetIsALoop = _fs->_continuetargets.size() && _fs->_continuetargets.top() >= 0;
 
-    if (_fs->_breaktargets.size()) _fs->_breaktargets.top() += n;
-    if (continueTargetIsALoop) _fs->_continuetargets.top() += n;
+    if (_fs->_breaktargets.size()) _fs->_breaktargets.top()++;
+    if (continueTargetIsALoop) _fs->_continuetargets.top()++;
 
+    SQInteger trappos = _fs->GetCurrentPos();
     {
         BEGIN_SCOPE();
         tryStmt->tryStatement()->visit(this);
         END_SCOPE();
     }
 
-    _fs->_traps -= n;
-    _fs->AddInstruction(_OP_POPTRAP, n, 0);
-    if (_fs->_breaktargets.size()) _fs->_breaktargets.top() -= n;
-    if (continueTargetIsALoop) _fs->_continuetargets.top() -= n;
+    _fs->_traps--;
+    _fs->AddInstruction(_OP_POPTRAP, 1, 0);
+    if (_fs->_breaktargets.size()) _fs->_breaktargets.top()--;
+    if (continueTargetIsALoop) _fs->_continuetargets.top()--;
     _fs->AddInstruction(_OP_JMP, 0, 0);
     SQInteger jmppos = _fs->GetCurrentPos();
+    _fs->SetInstructionParam(trappos, 1, (_fs->GetCurrentPos() - trappos));
 
-    ArenaVector<SQInteger> bodyJmp(_arena);
-    for (SQInteger i = 0; i < n; ++i) {
-        CatchClause &c = clauses[i];
-        _fs->SetInstructionParam(trappos[i], 1, (_fs->GetCurrentPos() - trappos[i]));
-
+    {
         BEGIN_SCOPE();
-        SQObjectPtr exName = _fs->CreateString(c.exception->name());
-        CheckFunctionNameConflict(_fs, c.exception, exName, "Catch variable");
+        Id *exId = tryStmt->exceptionId();
+        SQObjectPtr exName = _fs->CreateString(exId->name());
+        CheckFunctionNameConflict(_fs, exId, exName, "Catch variable");
         SQInteger ex_target = _fs->PushLocalVariable(exName, SQCompiletimeVarInfo{});
-        _fs->SetInstructionParam(trappos[i], 0, ex_target);
-        // The unwinder pops the clauses above-and-including this one; the later clauses
-        // are still armed below it, so drop them before the body runs (a throw inside the
-        // body must reach the outer try, not a sibling clause).
-        if (n - 1 - i > 0)
-            _fs->AddInstruction(_OP_POPTRAP, n - 1 - i, 0);
-        c.body->visit(this);
+        _fs->SetInstructionParam(trappos, 0, ex_target);
+        tryStmt->catchStatement()->visit(this);
+        _fs->SetInstructionParams(jmppos, 0, (_fs->GetCurrentPos() - jmppos), 0);
         END_SCOPE();
-
-        if (i < n - 1) {                              // last body falls through to the end
-            _fs->AddInstruction(_OP_JMP, 0, 0);
-            bodyJmp.push_back(_fs->GetCurrentPos());
-        }
     }
-
-    SQInteger endpos = _fs->GetCurrentPos();
-    _fs->SetInstructionParams(jmppos, 0, (endpos - jmppos), 0);
-    for (SQInteger i = 0; i < (SQInteger)bodyJmp.size(); ++i)
-        _fs->SetInstructionParams(bodyJmp[i], 0, (endpos - bodyJmp[i]), 0);
 }
 
 void CodeGenVisitor::visitBreakStatement(BreakStatement *breakStmt) {
@@ -726,20 +667,6 @@ void CodeGenVisitor::visitReturnStatement(ReturnStatement *retStmt) {
                 if (!checkInferredType(retStmt, retStmt->argument(), _fs->_result_type_mask))
                     EmitCheckType(target, _fs->_result_type_mask);
             }
-            // `return g()` (g async, no await) settles this future WITH g's
-            // future verbatim, so an awaiter gets a nested Future, not g's
-            // value. Opt out when annotated to return an instance; a
-            // `return await g()` arg is TO_AWAIT, not TO_CALL, so never trips.
-            if (_fs->_isAsync) {
-                Expr *probe = deparen(retStmt->argument());
-                if (probe->op() == TO_CALL) {
-                    ResolvedCallee info = resolveCallee(probe->asCallExpr()->callee());
-                    bool returnsInstanceByDecl = _fs->_result_type_mask != ~0u
-                                              && (_fs->_result_type_mask & _RT_INSTANCE) != 0;
-                    if (info.known && info.isAsync && !info.isNative && !returnsInstanceByDecl)
-                        _ctx.reportDiagnostic(DiagnosticsId::DI_ASYNC_RETURN_FUTURE, retStmt);
-                }
-            }
             _fs->AddInstruction(_OP_RETURN, 1, target);
         } else {
             if ((_fs->_result_type_mask & _RT_NULL) == 0 && !_fs->_bgenerator)
@@ -751,9 +678,6 @@ void CodeGenVisitor::visitReturnStatement(ReturnStatement *retStmt) {
 }
 
 void CodeGenVisitor::visitYieldStatement(YieldStatement *yieldStmt) {
-    if (_fs->_isAsync)
-        _ctx.throwError(yieldStmt, "'yield' is not allowed inside an async function; use 'await'");
-
     SQInteger retexp = _fs->GetCurrentPos() + 1;
     _fs->_bgenerator = true;
     visitTerminateStatement(yieldStmt);
@@ -809,6 +733,7 @@ void CodeGenVisitor::visitCodeBlockExpr(CodeBlockExpr *expr) {
 
 void CodeGenVisitor::visitExprStatement(ExprStatement *stmt) {
     addLineNumber(stmt);
+    _discardedExpr = deparen(stmt->expression());
     visitForValue(stmt->expression());
     _fs->DiscardTarget();
 }
@@ -1002,7 +927,18 @@ void CodeGenVisitor::visitDestructuringDecl(DestructuringDecl *destruct) {
     for (SQUnsignedInteger i = 0; i < declarations.size(); ++i) {
         VarDecl *d = declarations[i];
         SQInteger flags = d->initializer() ? OP_GET_FLAG_NO_ERROR | OP_GET_FLAG_KEEP_VAL : 0;
-        _fs->AddInstruction(_OP_GETK, targets[i], destruct->type() == DT_ARRAY ? _fs->GetNumericConstant((SQInteger)i) : _fs->GetConstant(_fs->CreateString(d->name())), src, flags);
+        if (destruct->type() == DT_ARRAY)
+            _fs->AddInstruction(_OP_GETK, targets[i], _fs->GetNumericConstant((SQInteger)i), src, flags);
+        else {
+            SQInteger key = _fs->GetConstant(_fs->CreateString(d->name()));
+            if (d->initializer())
+                _fs->AddInstruction(_OP_GETK, targets[i], key, src, flags);
+            else {
+                _fs->AddInstruction(_OP_GET_LITERAL, targets[i], key, src, 0);
+                static_assert(_OP_DATA_NOP == 0);
+                _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0);
+            }
+        }
         EmitCheckType(targets[i], d->getTypeMask());
         _fs->_vlocals_info[targets[i]].var_flags &= ~VF_VALUE_PENDING;
     }
@@ -1020,9 +956,6 @@ void CodeGenVisitor::visitParamDecl(ParamDecl *param) {
 
 
 SQObjectPtr CodeGenVisitor::compileFunc(FunctionExpr *funcDecl, bool is_const, sqvector<SQObjectPtr> *out_defparam_values) {
-    if (funcDecl->isAsync() && funcDecl->isPure())
-        _ctx.throwError(funcDecl, "an async function cannot be pure: each call starts a new task");
-
     // For hoisted closures, skip overriding the parent's line number —
     // the enclosing VarDecl already set the correct line for the _OP_CLOSURE
     // instruction. Using the original lambda line would corrupt stack traces.
@@ -1037,13 +970,6 @@ SQObjectPtr CodeGenVisitor::compileFunc(FunctionExpr *funcDecl, bool is_const, s
     _childFs->_varparams = funcDecl->isVararg();
     _childFs->_purefunction = funcDecl->isPure();
     _childFs->_nodiscard = funcDecl->isNodiscard();
-    // async functions are compiled as generators; forcing _bgenerator means
-    // even an awaitless body still goes through StartCall's generator path,
-    // and the runtime wraps it in a Future via sqasync::wrap_generator.
-    if (funcDecl->isAsync()) {
-        _childFs->_isAsync = true;
-        _childFs->_bgenerator = true;
-    }
     _childFs->_result_type_mask = funcDecl->getResultTypeMask();
 
     SQInteger defparams = 0;
@@ -1320,35 +1246,21 @@ void CodeGenVisitor::visitCallExpr(CallExpr *call) {
         _fs->AddInstruction(_OP_LOAD, _fs->PushTarget(), _fs->GetConstant(fieldTable));
     }
     else if (isCalleeAnObject(callee)) {
-        if (!isNullCall && !isTypeMethod && ((_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS) == 0)) {
-            SQInteger key = _fs->PopTarget();  /* location of the key */
-            SQInteger table = _fs->PopTarget();  /* location of the object */
-            SQInteger closure = _fs->PushTarget(); /* location for the closure */
-            SQInteger ttarget = _fs->PushTarget(); /* location for 'this' pointer */
-            _fs->AddInstruction(_OP_PREPCALL, closure, key, table, ttarget);
-        }
-        else {
-            SQInteger self = _fs->GetUpTarget(1);  /* location of the object */
-            SQInteger storedSelf = _fs->PushTarget();
-            _fs->_optimization = false;
-            _fs->AddInstruction(_OP_MOVE, storedSelf, self);
-            _fs->PopTarget();
-            SQInteger flags = 0;
-            if (isTypeMethod) {
-                flags |= OP_GET_FLAG_TYPE_METHODS_ONLY;
-            } else if ((_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS) == 0) {
-                flags |= OP_GET_FLAG_ALLOW_TYPE_METHODS;
-            }
-            if (isNullCall)
-              flags |= OP_GET_FLAG_NO_ERROR;
+        SQInteger flags = 0;
+        if (isTypeMethod)
+            flags |= OP_GET_FLAG_TYPE_METHODS_ONLY;
+        // An index is a data read, so `t["len"]()` fails as `t["len"]` does
+        else if (callee->op() != TO_GETSLOT && allowsImplicitTypeMethods())
+            flags |= OP_GET_FLAG_ALLOW_TYPE_METHODS;
+        if (isNullCall)
+            flags |= OP_GET_FLAG_NO_ERROR;
 
-            SQInteger key = _fs->PopTarget();
-            SQInteger src = _fs->PopTarget();
-            _fs->AddInstruction(_OP_GET, _fs->PushTarget(), key, src, flags);
-            SQInteger ttarget = _fs->PushTarget();
-            _fs->_optimization = false;
-            _fs->AddInstruction(_OP_MOVE, ttarget, storedSelf);
-        }
+        SQInteger key = _fs->PopTarget();  /* location of the key */
+        SQInteger table = _fs->PopTarget();  /* location of the object */
+        SQInteger closure = _fs->PushTarget(); /* location for the closure */
+        _fs->PushTarget(); /* location for 'this' pointer */
+        assert(_fs->TopTarget() == closure + 1); // the VM puts 'this' there, as arg3 holds the flags
+        _fs->AddInstruction(_OP_PREPCALL, closure, key, table, flags);
     }
     else if (calleeBinding.kind == NameBinding::OUTER) {
         _fs->AddInstruction(_OP_GETOUTER, _fs->PushTarget(), calleeBinding.pos);
@@ -1448,46 +1360,6 @@ void CodeGenVisitor::emitUnaryOp(SQOpcode op, UnExpr *u) {
 }
 
 
-// `await expr` codegen. Emits OP_YIELD with the awaitable in a fresh result
-// slot; the runner settles the awaited Future and swaps the resolved value
-// into that slot (or routes rejection via the throw-resume path). The slot
-// must not alias a named local, since the swap would otherwise overwrite it.
-void CodeGenVisitor::emitAwait(UnExpr *u) {
-    if (!_fs->_isAsync)
-        _ctx.throwError(u, "'await' can only be used inside an async function");
-
-    Expr *arg = u->argument();
-    // Flag a known-sync call as a dead `await`. Native closures opt out: from
-    // script we can't tell whether they return a Future (httpFetch, async.delay,
-    // async.nextFrame) or a plain value. Sync helpers annotated as returning an
-    // instance opt out too - `await wrap()` does real work (peels one level)
-    // when wrap returns a Future. Class constructors don't opt out (their
-    // result is never awaitable). deparen so `await (f())` matches.
-    Expr *probe = deparen(arg);
-    if (probe->op() == TO_CALL) {
-        ResolvedCallee info = resolveCallee(probe->asCallExpr()->callee());
-        bool annotatedAsInstance = info.resultMask != ~0u
-                                && (info.resultMask & _RT_INSTANCE) != 0
-                                && !info.isClassCtor;
-        if (info.known && !info.isAsync && !info.isNative && !annotatedAsInstance)
-            _ctx.reportDiagnostic(DiagnosticsId::DI_REDUNDANT_AWAIT, u);
-    }
-
-    visitForFoldedValue(arg);
-
-    if (_fs->_targetstack.size() == 0)
-        _ctx.throwError(u, "cannot evaluate unary-op");
-
-    SQInteger src = _fs->PopTarget();
-    SQInteger dst = _fs->PushTarget();
-    if (src != dst)
-        _fs->AddInstruction(_OP_MOVE, dst, src);
-    _fs->_bgenerator = true;
-    _fs->_returnexp = _fs->GetCurrentPos() + 1;
-    _fs->AddInstruction(_OP_YIELD, 1, dst, _fs->GetStackSize());
-}
-
-
 void CodeGenVisitor::emitInlineConst(Expr *const_initializer) {
     ConstGenVisitor constVisitor(_vm, _fs, _ctx, *this);
     SQObjectPtr value;
@@ -1540,7 +1412,6 @@ void CodeGenVisitor::visitUnExpr(UnExpr *unary) {
     case TO_BNOT:emitUnaryOp(_OP_BWNOT, unary); break;
     case TO_TYPEOF: emitUnaryOp(_OP_TYPEOF, unary); break;
     case TO_RESUME: emitUnaryOp(_OP_RESUME, unary); break;
-    case TO_AWAIT: emitAwait(unary); break;
     case TO_CLONE: emitUnaryOp(_OP_CLONE, unary); break;
     case TO_PAREN: unary->argument()->visit(this); break;
     case TO_DELETE: emitDelete(unary); break;
@@ -1576,24 +1447,129 @@ void CodeGenVisitor::emitShortCircuitLogicalOp(SQOpcode op, Expr *lhs, Expr *rhs
     _fs->SetInstructionParam(jpos, 1, (_fs->GetCurrentPos() - jpos));
 }
 
+void CodeGenVisitor::emitCondJump(Expr *cond, bool jumpIf, bool fold, ArenaVector<SQInteger> &jumps) {
+    maybeAddInExprLine(cond);
+    Expr *e = deparen(cond);
+    bool truth;
+    if (knownTruth(e, fold, truth)) {
+        if (truth == jumpIf) {
+            _fs->AddInstruction(_OP_JMP, 0, 0);
+            jumps.push_back(_fs->GetCurrentPos());
+        }
+        return;
+    }
+
+    switch (e->op()) {
+    case TO_NOT:
+        emitCondJump(static_cast<UnExpr *>(e)->argument(), !jumpIf, true, jumps);
+        return;
+    case TO_ANDAND:
+    case TO_OROR: {
+        BinExpr *bin = static_cast<BinExpr *>(e);
+        // a && b is false when either operand is false, a || b is true when either is true
+        if (jumpIf == (e->op() == TO_OROR)) {
+            emitCondJump(bin->lhs(), jumpIf, false, jumps);
+            emitCondJump(bin->rhs(), jumpIf, false, jumps);
+        }
+        else {
+            ArenaVector<SQInteger> decided(_arena);
+            emitCondJump(bin->lhs(), !jumpIf, false, decided);
+            emitCondJump(bin->rhs(), jumpIf, false, jumps);
+            patchJumps(decided, _fs->GetCurrentPos() + 1);
+        }
+        return;
+    }
+    default:
+        break;
+    }
+
+    // knownTruth took all that visitForFoldedValue would fold
+    visitForValue(e);
+    _fs->AddInstruction(_OP_JZ, _fs->PopTarget(), 0, jumpIf ? 1 : 0);
+    jumps.push_back(_fs->GetCurrentPos());
+}
+
+// Whether the truth of `expr` is known at compile time; `fold` allows what visitForFoldedValue folds
+bool CodeGenVisitor::knownTruth(Expr *expr, bool fold, bool &truth) {
+    SQObjectPtr value;
+    switch (expr->op()) {
+    case TO_LITERAL:
+    case TO_ID:
+        if (!resolveConstRef(expr, value))
+            return false;
+        break;
+    case TO_CALL:
+    case TO_INLINE_CONST:
+        return false;
+    default: {
+        if (!fold || !GLOBAL_OPTIMIZATION_SWITCH || !isConstEvaluable(expr))
+            return false;
+        ConstGenVisitor constVisitor(_vm, _fs, _ctx, *this);
+        constVisitor.process(expr, value);
+        break;
+    }
+    }
+    truth = !SQVM::IsFalse(value);
+    return true;
+}
+
+void CodeGenVisitor::patchJumps(const ArenaVector<SQInteger> &jumps, SQInteger target) {
+    for (SQInteger pos : jumps)
+        _fs->SetInstructionParam(pos, 1, target - pos - 1);
+    // the peephole optimizer must not merge a jump target into the instruction before it
+    if (!jumps.empty() && target > _fs->GetCurrentPos())
+        _fs->SnoozeOpt();
+}
+
+static inline bool is_literal_in_int_range(const Expr *expr)
+{
+    if ( expr->op() != TO_LITERAL)
+        return false;
+    LiteralExpr * le = expr->asLiteral();
+    if (le->kind() != LK_INT)
+      return false;
+    SQInteger i = le->i();
+    return i >= SQInteger(INT_MIN) && i <= SQInteger(INT_MAX);
+}
+
+// whether `x op rhs` can be _OP_ADDI
+static inline bool can_add_imm(SQOpcode op, const Expr *rhs)
+{
+    if ((op != _OP_ADD && op != _OP_SUB) || !is_literal_in_int_range(rhs))
+        return false;
+    // not x - 0: for a float x of -0.0, x - 0 is -0.0 but x + 0 is +0.0; -INT_MIN overflows
+    SQInteger k = rhs->asLiteral()->i();
+    return op == _OP_ADD || (k != 0 && k != SQInteger(INT_MIN));
+}
+
 void CodeGenVisitor::emitCompoundArith(SQOpcode op, SQInteger opcode, Expr *lvalue, Expr *rvalue) {
 
-    if (lvalue->isAccessExpr() && lvalue->asAccessExpr()->isFieldAccessExpr()) {
-        FieldAccessExpr *fieldAccess = lvalue->asAccessExpr()->asFieldAccessExpr();
-        SQObjectPtr nameObj = _fs->CreateString(fieldAccess->fieldName());
-        SQInteger constantI = _fs->GetConstant(nameObj);
-        if (constantI < 256u)
-        {
-          visitForValue(fieldAccess->receiver());
-          _fs->PushTarget();
-          visitForFoldedValue(rvalue);
-          SQInteger val = _fs->PopTarget();
-          _fs->PopTarget();
-          SQInteger src = _fs->PopTarget();
-          /* _OP_COMPARITH mixes dest obj and source val in the arg1 */
-          _fs->AddInstruction(_OP_COMPARITH_K, _fs->PushTarget(), (src << 16) | val, constantI, opcode);
-          return;
+    // Read, op and write, so that the inline caches of GET_LITERAL and SET_LITERAL serve it
+    if (FieldAccessExpr *fieldAccess = literalFieldTarget(lvalue)) {
+        SQInteger key = _fs->GetConstant(_fs->CreateString(fieldAccess->fieldName()));
+        visitForValue(fieldAccess->receiver());
+        SQInteger src = _fs->TopTarget();
+
+        const bool addImm = can_add_imm(op, rvalue);
+        if (!addImm)
+            visitForFoldedValue(rvalue); // before the read, as for the other compound targets
+        SQInteger val = addImm ? -1 : _fs->TopTarget();
+        SQInteger res = _fs->PushTarget();
+        _fs->AddInstruction(_OP_GET_LITERAL, res, key, src, 0);
+        _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0); //hint
+        if (addImm) {
+            SQInteger k = rvalue->asLiteral()->i();
+            _fs->AddInstruction(_OP_ADDI, res, op == _OP_SUB ? -k : k, res, op == _OP_SUB ? ADDI_SUB : 0);
         }
+        else
+            _fs->AddInstruction(op, res, val, res, 0);
+        _fs->PopTarget(); // res
+        if (!addImm)
+            _fs->PopTarget(); // val
+        _fs->PopTarget(); // src
+        _fs->AddInstruction(_OP_SET_LITERAL, _fs->PushTarget(), key, src, res);
+        _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0); //hint
+        return;
     }
 
     visitForTarget(lvalue);
@@ -1760,43 +1736,34 @@ bool CodeGenVisitor::canBeLiteral(AccessExpr *expr) {
     return field->canBeLiteral(CanBeTypeMethod(field->fieldName()));
 }
 
+FieldAccessExpr *CodeGenVisitor::literalFieldTarget(Expr *target) {
+    if (!target->isAccessExpr() || !canBeLiteral(target->asAccessExpr()))
+        return nullptr;
+    if (target->op() == TO_GETFIELD && target->asGetField()->isTypeMethod())
+        return nullptr;
+    return target->asAccessExpr()->asFieldAccessExpr();
+}
 
-bool CodeGenVisitor::CanBeTypeMethod(const char *key)
+
+bool CodeGenVisitor::allowsImplicitTypeMethods() const
 {
-    if (_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS)
-      return false;
+    return (_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS) == 0;
+}
 
-    // Check if key exists in any built-in type class
-    // This can be optimized by keeping joined list/table of used keys
-    SQClass *builtinClasses[] = {
-        _class(_fs->_sharedstate->_null_class),
-        _class(_fs->_sharedstate->_integer_class),
-        _class(_fs->_sharedstate->_float_class),
-        _class(_fs->_sharedstate->_bool_class),
-        _class(_fs->_sharedstate->_table_class),
-        _class(_fs->_sharedstate->_array_class),
-        _class(_fs->_sharedstate->_string_class),
-        _class(_fs->_sharedstate->_generator_class),
-        _class(_fs->_sharedstate->_function_class),
-        _class(_fs->_sharedstate->_thread_class),
-        _class(_fs->_sharedstate->_class_class),
-        _class(_fs->_sharedstate->_instance_class),
-        _class(_fs->_sharedstate->_weakref_class),
-        _class(_fs->_sharedstate->_userdata_class)
-    };
-    SQObjectPtr tmp;
-    int keyLen = strlen(key);
-    for (SQInteger i = 0; i < sizeof(builtinClasses) / sizeof(builtinClasses[0]); ++i) {
-        if (builtinClasses[i]->GetStr(key, keyLen, tmp))
-            return true;
-    }
-    return false;
+bool CodeGenVisitor::CanBeTypeMethod(const char *key) const
+{
+    return allowsImplicitTypeMethods() && _fs->_sharedstate->IsTypeMethodName(key);
+}
+
+bool CodeGenVisitor::CanBeTypeMethod(const SQObjectPtr &name) const
+{
+    return allowsImplicitTypeMethods() && _fs->_sharedstate->IsTypeMethodName(name);
 }
 
 bool CodeGenVisitor::CanBeTableTypeMethod(const char *key)
 {
-    if (_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS)
-      return false;
+    if (!allowsImplicitTypeMethods())
+        return false;
 
     SQObjectPtr tmp;
     return _class(_fs->_sharedstate->_table_class)->GetStr(key, strlen(key), tmp);
@@ -1855,7 +1822,7 @@ void CodeGenVisitor::visitGetFieldExpr(GetFieldExpr *expr) {
 
     SQInteger flags = expr->isNullable() ? OP_GET_FLAG_NO_ERROR : 0;
 
-    bool typeMethod = CanBeTypeMethod(expr->fieldName());
+    bool typeMethod = CanBeTypeMethod(nameObj);
 
     if (typeMethod) {
         flags |= OP_GET_FLAG_ALLOW_TYPE_METHODS;
@@ -1869,7 +1836,7 @@ void CodeGenVisitor::visitGetFieldExpr(GetFieldExpr *expr) {
         _fs->PopTarget(); // key
         SQInteger src = _fs->PopTarget();
         // _OP_GET_LITERAL reads with no type method, so it is not for a `$name`
-        if (expr->canBeLiteral(typeMethod) && !expr->isTypeMethod()) {
+        if (!typeMethod && !expr->isTypeMethod()) {
             _fs->AddInstruction(_OP_GET_LITERAL, _fs->PushTarget(), constantI, src, flags);
             static_assert(_OP_DATA_NOP == 0);
             _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0); //hint
@@ -1898,17 +1865,6 @@ void CodeGenVisitor::visitGetSlotExpr(GetSlotExpr *expr) {
     }
 }
 
-static inline bool is_literal_in_int_range(const Expr *expr)
-{
-    if ( expr->op() != TO_LITERAL)
-        return false;
-    LiteralExpr * le = expr->asLiteral();
-    if (le->kind() != LK_INT)
-      return false;
-    SQInteger i = le->i();
-    return i >= SQInteger(INT_MIN) && i <= SQInteger(INT_MAX);
-}
-
 void CodeGenVisitor::visitBinExpr(BinExpr *expr) {
     maybeAddInExprLine(expr);
     switch (expr->op()) {
@@ -1923,7 +1879,7 @@ void CodeGenVisitor::visitBinExpr(BinExpr *expr) {
     case TO_DIVEQ:   emitCompoundArith(_OP_DIV, '/', expr->lhs(), expr->rhs()); break;
     case TO_MODEQ:   emitCompoundArith(_OP_MOD, '%', expr->lhs(), expr->rhs()); break;
     case TO_ADD:
-      if ( is_literal_in_int_range(expr->rhs()) )
+      if ( can_add_imm(_OP_ADD, expr->rhs()) )
       {
           visitForValue(expr->lhs());
           SQInteger op2 = _fs->PopTarget();
@@ -1932,9 +1888,7 @@ void CodeGenVisitor::visitBinExpr(BinExpr *expr) {
           emitSimpleBinaryOp(_OP_ADD, expr->lhs(), expr->rhs());
     break;
     case TO_SUB:
-        // not for k == 0: for a float x of -0.0, x - 0 is -0.0 but x + 0 is +0.0
-        if ( is_literal_in_int_range(expr->rhs()) && expr->rhs()->asLiteral()->i() != 0
-             && expr->rhs()->asLiteral()->i() != SQInteger(INT_MIN) )
+        if ( can_add_imm(_OP_SUB, expr->rhs()) )
         {
             visitForValue(expr->lhs());
             SQInteger op2 = _fs->PopTarget();
@@ -1970,24 +1924,22 @@ void CodeGenVisitor::visitTerExpr(TerExpr *expr) {
     maybeAddInExprLine(expr);
     assert(expr->op() == TO_TERNARY);
 
-    visitForValue(expr->a());
-    _fs->AddInstruction(_OP_JZ, _fs->PopTarget());
-    SQInteger jzpos = _fs->GetCurrentPos();
+    ArenaVector<SQInteger> elseJumps(_arena);
+    emitCondJump(expr->a(), false, false, elseJumps);
 
     SQInteger trg = _fs->PushTarget();
     visitForFoldedValue(expr->b());
     SQInteger first_exp = _fs->PopTarget();
     if (trg != first_exp) _fs->AddInstruction(_OP_MOVE, trg, first_exp);
-    SQInteger endfirstexp = _fs->GetCurrentPos();
     _fs->AddInstruction(_OP_JMP, 0, 0);
     SQInteger jmppos = _fs->GetCurrentPos();
+    patchJumps(elseJumps, jmppos + 1);
 
     visitForFoldedValue(expr->c());
     SQInteger second_exp = _fs->PopTarget();
     if (trg != second_exp) _fs->AddInstruction(_OP_MOVE, trg, second_exp);
 
     _fs->SetInstructionParam(jmppos, 1, _fs->GetCurrentPos() - jmppos);
-    _fs->SetInstructionParam(jzpos, 1, endfirstexp - jzpos + 1);
     _fs->SnoozeOpt();
 }
 
@@ -1997,14 +1949,38 @@ void CodeGenVisitor::visitIncExpr(IncExpr *expr) {
     maybeAddInExprLine(expr);
     Expr *arg = expr->argument();
 
-    visitForTarget(arg);
+    bool isPostfix = expr->form() == IF_POSTFIX && expr != _discardedExpr;
+    // --x is ADDI_SUB: for a value that is not a number, it does x - 1, not x + -1
+    const SQInteger diff = expr->diff(), addiFlags = diff < 0 ? ADDI_SUB : 0;
 
-    bool isPostfix = expr->form() == IF_POSTFIX;
+    // Read, ADDI and write, as emitCompoundArith does
+    if (FieldAccessExpr *fieldAccess = literalFieldTarget(arg)) {
+        SQInteger key = _fs->GetConstant(_fs->CreateString(fieldAccess->fieldName()));
+        visitForValue(fieldAccess->receiver());
+        SQInteger src = _fs->TopTarget();
+        SQInteger val = _fs->PushTarget();
+        _fs->AddInstruction(_OP_GET_LITERAL, val, key, src, 0);
+        _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0); //hint
+        SQInteger res = isPostfix ? _fs->PushTarget() : val;
+        _fs->AddInstruction(_OP_ADDI, res, diff, val, addiFlags);
+        if (isPostfix)
+            _fs->PopTarget(); // res
+        _fs->PopTarget(); // val
+        _fs->PopTarget(); // src
+        SQInteger trg = _fs->PushTarget();
+        _fs->AddInstruction(_OP_SET_LITERAL, isPostfix ? 0xFF : trg, key, src, res);
+        _fs->AddInstruction(SQOpcode(0), 0, 0, 0, 0); //hint
+        if (isPostfix && trg != val)
+            _fs->AddInstruction(_OP_MOVE, trg, val); // the old value
+        return;
+    }
+
+    visitForTarget(arg);
 
     if (arg->isAccessExpr()) {
         SQInteger p2 = _fs->PopTarget();
         SQInteger p1 = _fs->PopTarget();
-        _fs->AddInstruction(isPostfix ? _OP_PINC : _OP_INC, _fs->PushTarget(), p1, p2, expr->diff());
+        _fs->AddInstruction(isPostfix ? _OP_PINC : _OP_INC, _fs->PushTarget(), p1, p2, diff);
     }
     else if (arg->op() == TO_ID) {
         NameBinding b = bindName(arg->asId());
@@ -2014,8 +1990,9 @@ void CodeGenVisitor::visitIncExpr(IncExpr *expr) {
                 _ctx.throwError(arg, notAssignableMsg);
 
             SQInteger src = isPostfix ? _fs->PopTarget() : _fs->TopTarget();
-            SQInteger dst = isPostfix ? _fs->PushTarget() : src;
-            _fs->AddInstruction(isPostfix ? _OP_PINCL : _OP_INCL, dst, src, 0, expr->diff());
+            if (isPostfix)
+                _fs->AddInstruction(_OP_MOVE, _fs->PushTarget(), src);
+            _fs->AddInstruction(_OP_ADDI, src, diff, src, addiFlags);
         }
         else if (b.kind == NameBinding::OUTER) {
             if ((b.info.var_flags & VF_ASSIGNABLE) == 0)
@@ -2023,8 +2000,8 @@ void CodeGenVisitor::visitIncExpr(IncExpr *expr) {
 
             SQInteger tmp1 = _fs->PushTarget();
             SQInteger tmp2 = isPostfix ? _fs->PushTarget() : tmp1;
-            _fs->AddInstruction(_OP_GETOUTER, tmp2, b.pos);
-            _fs->AddInstruction(_OP_PINCL, tmp1, tmp2, 0, expr->diff());
+            _fs->AddInstruction(_OP_GETOUTER, tmp1, b.pos);
+            _fs->AddInstruction(_OP_ADDI, tmp2, diff, tmp1, addiFlags);
             _fs->AddInstruction(_OP_SETOUTER, tmp2, b.pos, tmp2);
             if (isPostfix) {
                 _fs->PopTarget();
@@ -2202,7 +2179,7 @@ bool CodeGenVisitor::resolveConstRef(Expr *expr, SQObjectPtr &value) {
             key = _fs->CreateString(field->fieldName());
             if (field->isTypeMethod())
                 flags = GET_FLAG_DO_NOT_RAISE_ERROR | GET_FLAG_TYPE_METHODS_ONLY;
-            else if ((_fs->lang_features & LF_FORBID_IMPLICIT_TYPE_METHODS) == 0)
+            else if (allowsImplicitTypeMethods())
                 flags = GET_FLAG_DO_NOT_RAISE_ERROR;
         }
         else if (!resolveConstRef(expr->asGetSlot()->key(), key))
@@ -2220,7 +2197,10 @@ bool CodeGenVisitor::resolveConstRef(Expr *expr, SQObjectPtr &value) {
 
 void CodeGenVisitor::visitCommaExpr(CommaExpr *expr) {
     const auto &expressions = expr->expressions();
+    const bool discarded = expr == _discardedExpr;
     for (SQUnsignedInteger i = 0; i < expressions.size(); i++) {
+        if (discarded || i + 1 < expressions.size())
+            _discardedExpr = deparen(expressions[i]);
         visitForValue(expressions[i]);
         if (i + 1 < expressions.size())
             _fs->DiscardTarget();

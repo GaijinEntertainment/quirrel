@@ -688,7 +688,11 @@ def _bench_bars(site):
         out.append(f'<h3 id="{_anchor(workload)}">{html.escape(workload)}</h3>'
                    '<table class="chart"><tbody>' + "".join(bars) + "</tbody></table>")
     runs = site.bench.get("runs")
-    note = f"Best iteration of {runs} process runs." if runs else ""
+    cpu = site.bench.get("logical_cpu")
+    note = f"Fastest timed batch across at least {runs} process runs." if runs else ""
+    note += f" Logical CPU {cpu}." if cpu is not None else ""
+    if master := site.bench.get("dagor_master"):
+        note += f" Dagor master {master[:12]}."
     return "\n".join(out) + _bench_info(site.bench.get("info"), note)
 
 
